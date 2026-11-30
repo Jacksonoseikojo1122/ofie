@@ -86,6 +86,18 @@ Cut to keep v0.1 small and honest, roughly in the order design.md suggested:
 
 Ofie does not check structure, foundations, fire safety, earthquakes or building regulations. The climate data describes an area about 11 km across, not your street. Comfort and energy figures are estimates for comparing designs. Ask a qualified person to check any design before building.
 
+## Ownership
+
+Ofie is created and owned by Jackson Kojo Osei (Accra, Ghana), who holds the copyright to the code, documentation and design rules in this repository. It is released under the MIT licence, so anyone may use, change and share it. "Ofie" is not a registered trademark.
+
+## Safety: what Ofie is not
+
+Ofie gives early design guidance and estimates. It is not structural, fire or electrical engineering, and it does not replace a qualified architect or engineer, local building regulations, or a building permit. Comfort and energy figures are estimates from a simplified model and are labelled as such in the app. See [docs/validation.md](docs/validation.md) for how far they have been checked.
+
+## Privacy and conduct
+
+Ofie has no accounts and stores no designs or personal data. See [PRIVACY.md](PRIVACY.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+
 ## Credits and licences
 
 Code: MIT, see [LICENSE](LICENSE). Weather data by [Open-Meteo.com](https://open-meteo.com/) (ERA5 reanalysis, Copernicus Climate Change Service), CC BY 4.0. Map tiles © OpenStreetMap contributors. Some three.js helpers (procedural textures, plants, the building kit and sky) are adapted from the author's portfolio scenes.
