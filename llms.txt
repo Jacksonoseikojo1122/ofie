@@ -1,0 +1,21 @@
+# Ofie
+
+> Ofie (Twi for "home") is a free, open-source, browser-based house designer. Given a place, it fetches real climate data, picks passive design strategies with plain reasons and sources, generates a small house (layout, orientation, windows, eaves, walls, roof, floor height, rain tank), shows it in 3D with the real sun, and estimates comfort hours without air-conditioning. Comfort and energy figures are estimates from a simple model (ISO 13790 5R1C plus a roof node, CIBSE AM10 ventilation, ASHRAE 55 adaptive comfort), not yet validated against EnergyPlus. It does not check structure or building codes. Next.js 15 + TypeScript + three.js; MIT licence.
+
+## Docs
+- [README](README.md): what it does, project layout
+- [Getting started](docs/getting-started.md): install, run, test, rebuild climate files
+- [How it works](docs/how-it-works.md): methods in plain words with citations
+- [Data](docs/data.md): Open-Meteo (CC BY 4.0, non-commercial free tier), NASA POWER, PVGIS, OSM tiles; limits
+- [Validation](docs/validation.md): what is tested, BESTEST-style results, what is not checked
+
+## Code
+- [src/core/design.ts](src/core/design.ts): pipeline entry, designFor(climate, brief, overrides)
+- [src/core/strategies.ts](src/core/strategies.ts): the 14 design moves (rules, reasons, sources)
+- [src/core/generator.ts](src/core/generator.ts): layouts and HouseModel
+- [src/core/thermal.ts](src/core/thermal.ts): hourly thermal model
+- [src/core/house.ts](src/core/house.ts): HouseModel type
+- [src/app/api/climate/route.ts](src/app/api/climate/route.ts): GET /api/climate?lat&lon, cached per 0.1 degree cell
+
+## Optional
+- [Demo climate files](public/climate/): typical years for Accra, Delhi, Nairobi, Dhaka, Oslo
