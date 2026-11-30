@@ -61,13 +61,14 @@ export function createSky(st: Stage) {
   const sun = new THREE.DirectionalLight(0xffffff, 3);
   sun.castShadow = true;
   const coarse = window.matchMedia("(pointer: coarse)").matches;
-  const size = coarse ? 1536 : 2048;
+  const size = coarse ? 2048 : 3072;
   sun.shadow.mapSize.set(size, size);
-  sun.shadow.bias = -0.0003;
-  sun.shadow.normalBias = 0.03;
+  sun.shadow.bias = -0.0002;
+  sun.shadow.normalBias = 0.02;
+  sun.shadow.radius = 3;
   const hemi = new THREE.HemisphereLight(0xcfe0ff, 0x6b5a45, 0.4);
   scene.add(sun, sun.target, hemi);
-  const fog = new THREE.FogExp2(0xc6d3dc, 0.006);
+  const fog = new THREE.FogExp2(0xc6d3dc, 0.0028);
   scene.fog = fog;
   scene.background = new THREE.Color(0x87a2bb);
 

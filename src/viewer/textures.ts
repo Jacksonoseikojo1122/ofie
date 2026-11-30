@@ -409,6 +409,98 @@ const brick: Gen = () => {
   return c;
 };
 
+/** Voronoi perforated skin: white cells with alpha holes, tileable. */
+const voronoi: Gen = () => {
+  const S = 512;
+  const r = rng(211);
+  const N = 26;
+  const pts = Array.from({ length: N }, () => [r() * S, r() * S]);
+  const { c } = paint(S, S, (u, v, o) => {
+    const x = u * S, y = v * S;
+    let d1 = 1e9, d2 = 1e9;
+    for (const [px, py] of pts)
+      for (const ox of [-S, 0, S])
+        for (const oy of [-S, 0, S]) {
+          const d = Math.hypot(x - px - ox, y - py - oy);
+          if (d < d1) {
+            d2 = d1;
+            d1 = d;
+          } else if (d < d2) d2 = d;
+        }
+    const edge = d2 - d1; // distance to the cell wall
+    const hole = edge > 9 + (d1 / S) * 30;
+    const k = 236 + (fbm(u, v, 16, 2, 212) - 0.5) * 10;
+    o[0] = k; o[1] = k; o[2] = k - 2;
+    o[3] = hole ? 0 : 255;
+  });
+  return c;
+};
+
+const waterNormal: Gen = () => {
+  const S = 512;
+  const r = rng(161);
+  const waves = Array.from({ length: 28 }, () => ({
+    kx: Math.round((r() - 0.5) * 30),
+    ky: Math.round((r() - 0.5) * 30) || 1,
+    p: r() * Math.PI * 2,
+    a: 0.4 + r(),
+  }));
+  const h = (u: number, v: number) => {
+    let s = 0;
+    for (const w of waves) {
+      const k = Math.hypot(w.kx, w.ky);
+      s += (w.a / k) * Math.sin((w.kx * u + w.ky * v) * Math.PI * 2 + w.p);
+    }
+    return s + fbm(u, v, 16, 3, 162) * 0.25;
+  };
+  const e = 1 / S;
+  const { c } = paint(S, S, (u, v, o) => {
+    const dx = (h(u + e, v) - h(u - e, v)) * 3;
+    const dy = (h(u, v + e) - h(u, v - e)) * 3;
+    const nx = -dx, ny = -dy, nz = 0.7;
+    const l = Math.hypot(nx, ny, nz);
+    o[0] = (nx / l * 0.5 + 0.5) * 255;
+    o[1] = (ny / l * 0.5 + 0.5) * 255;
+    o[2] = (nz / l * 0.5 + 0.5) * 255;
+  });
+  return c;
+};
+
+/** Terrazzo: pale cement with scattered stone chips. One tile = 1.2 m. */
+const terrazzo: Gen = () => {
+  const S = 512;
+  const { c, g } = paint(S, S, (u, v, o) => {
+    const n = fbm(u, v, 8, 3, 401);
+    const k = 226 + (n - 0.5) * 14;
+    o[0] = k; o[1] = k - 3; o[2] = k - 8;
+  });
+  const r = rng(402);
+  const cols = ["#9c8f7f", "#c9b7a0", "#6f6a63", "#e9e2d6", "#b07a5a"];
+  for (let i = 0; i < 1800; i++) {
+    const x = r() * S, y = r() * S, s = 1.5 + r() * 4.5;
+    g.fillStyle = cols[Math.floor(r() * cols.length)];
+    wrap(S, x, y, s, (px, py) => {
+      g.beginPath();
+      g.ellipse(px, py, s, s * (0.5 + r() * 0.5), r() * Math.PI, 0, Math.PI * 2);
+      g.fill();
+    });
+  }
+  return c;
+};
+
+/** Standing-seam metal: flat pans with a raised seam every 0.5 m (one tile = 1 m). */
+const seam: Gen = () => {
+  const S = 256;
+  const { c } = paint(S, S, (u, v, o) => {
+    const p = (u * 2) % 1;
+    const ridge = p < 0.04 ? 1.35 : p < 0.07 ? 0.75 : 1;
+    const n = fbm(u, v, 6, 2, 403);
+    const k = (150 + (n - 0.5) * 12) * ridge;
+    o[0] = k; o[1] = k; o[2] = k + 3;
+  });
+  return c;
+};
+
 const GENS: Record<string, { gen: Gen; srgb: boolean }> = {
   grass: { gen: grass([104, 118, 58], 1), srgb: true },
   dryGrass: { gen: grass([138, 124, 72], 4), srgb: true },
@@ -428,6 +520,10 @@ const GENS: Record<string, { gen: Gen; srgb: boolean }> = {
   corrugated: { gen: corrugated, srgb: true },
   tiles: { gen: roofTiles, srgb: true },
   brick: { gen: brick, srgb: true },
+  voronoi: { gen: voronoi, srgb: true },
+  waterN: { gen: waterNormal, srgb: false },
+  terrazzo: { gen: terrazzo, srgb: true },
+  seam: { gen: seam, srgb: true },
 };
 
 export type TexName = keyof typeof GENS;

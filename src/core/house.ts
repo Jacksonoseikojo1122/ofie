@@ -13,8 +13,10 @@ export const SIDES: Side[] = ["N", "E", "S", "W"];
 export const OPP: Record<Side, Side> = { N: "S", S: "N", E: "W", W: "E" };
 const BASE_AZ: Record<Side, number> = { N: 0, E: 90, S: 180, W: 270 };
 
-export type RoomKind = "living" | "kitchen" | "bed" | "bath" | "wc" | "store" | "hall" | "stair" | "veranda" | "breezeway" | "court";
-export const OUTDOOR = new Set<RoomKind>(["veranda", "breezeway", "court"]);
+export type RoomKind = "living" | "kitchen" | "bed" | "bath" | "wc" | "store" | "hall" | "stair" | "veranda" | "breezeway" | "court" | "terrace";
+export const OUTDOOR = new Set<RoomKind>(["veranda", "breezeway", "court", "terrace"]);
+/** Open to the sky: not under the roof. */
+export const UNROOFED = new Set<RoomKind>(["court", "terrace"]);
 export const HABITABLE = new Set<RoomKind>(["living", "kitchen", "bed"]);
 export const CIRCULATION = new Set<RoomKind>(["hall", "stair", "veranda", "breezeway"]);
 
@@ -74,7 +76,7 @@ export type WallBuild = {
 export type GlazingBuild = { id: string; name: string; U: number; g: number; frame: number };
 
 export type RoofBuild = {
-  form: "mono" | "gable" | "hip" | "flat";
+  form: "mono" | "gable" | "hip" | "flat" | "butterfly" | "wave";
   pitch: number;
   /** Eaves overhang beyond the walls (or veranda edge) on each side, m. */
   overhang: Record<Side, number>;
@@ -107,8 +109,12 @@ export type FloorBuild = {
   ground: boolean;
 };
 
+export type Style = "modern" | "simple";
+
 export type Brief = {
   beds: 1 | 2 | 3;
+  /** Architectural language. Climate moves drive the form in both. */
+  style?: Style;
   people: number;
   floods: "yes" | "no" | "unsure";
   terrain: "open" | "suburban" | "urban";
@@ -122,7 +128,7 @@ export const TYPOLOGY_NAMES: Record<Typology, string> = {
   compact2: "Compact two storeys",
 };
 
-export type VentControl = "always-when-warm" | "when-warm" | "night-flush" | "daytime-habit" | "cold-climate";
+export type VentControl = "always-when-warm" | "when-warm" | "night-flush" | "daytime-habit" | "cold-climate" | "closed";
 
 export type HouseModel = {
   version: 1;
@@ -151,6 +157,13 @@ export type HouseModel = {
   ventControl: VentControl;
   infiltrationAch: number;
   westShade: { trees: boolean; screen: boolean };
+  style: Style;
+  /** Sides with a perforated sun screen in front of the facade (modern style). */
+  screens: Side[];
+  /** A glazed clerestory band under the high edge of the roof. */
+  clerestory: boolean;
+  /** Shallow reflecting pool in the courtyard (landscape only, not modelled). */
+  pool: { x: number; y: number; w: number; d: number } | null;
   tank: { litres: number; x: number; y: number } | null;
   /** Bounding box of everything under the roof (rooms, verandas, breezeway). */
   bounds: { x0: number; y0: number; x1: number; y1: number };
@@ -275,7 +288,7 @@ export function deriveWalls(rooms: Room[]) {
 
 /** Bounding box of all rooms except open courts. */
 export function boundsOf(rooms: Room[]) {
-  const rs = rooms.filter((r) => r.kind !== "court");
+  const rs = rooms.filter((r) => !UNROOFED.has(r.kind));
   return {
     x0: Math.min(...rs.map((r) => r.x)),
     y0: Math.min(...rs.map((r) => r.y)),
@@ -289,14 +302,16 @@ export function roofRise(h: HouseModel) {
   const b = h.bounds;
   const depth = b.y1 - b.y0 + h.roof.overhang.N + h.roof.overhang.S;
   const t = Math.tan((h.roof.pitch * Math.PI) / 180);
-  if (h.roof.form === "mono") return depth * t;
+  if (h.roof.form === "mono" || h.roof.form === "wave") return depth * t;
+  if (h.roof.form === "butterfly") return (depth / 2) * t;
   if (h.roof.form === "gable" || h.roof.form === "hip") return (depth / 2) * t;
   return 0;
 }
 
 /** Height of the eaves line above the wall top on a side (mono roofs rise towards the high side). */
 export function eavesAbove(h: HouseModel, side: Side) {
-  if (h.roof.form !== "mono") return 0;
+  if (h.roof.form === "butterfly") return side === "N" || side === "S" ? roofRise(h) : roofRise(h) / 2;
+  if (h.roof.form !== "mono" && h.roof.form !== "wave") return 0;
   const high = OPP[h.roof.lowSide];
   if (side === high) return roofRise(h);
   if (side === h.roof.lowSide) return 0;
@@ -305,3 +320,42 @@ export function eavesAbove(h: HouseModel, side: Side) {
 
 export const wallHeight = (h: HouseModel) => h.ceilingHeight;
 export const levelBase = (h: HouseModel, level: 0 | 1) => h.floor.height + level * (h.ceilingHeight + 0.25);
+
+/** Plan outline of the roof edge, as a polygon in plan coordinates. Modern
+ *  wave roofs flare out at the ends towards the high side. Used by the 3D
+ *  roof, the plan drawing and the rain catchment. */
+export function roofOutline(h: HouseModel): [number, number][] {
+  const b = h.bounds, ov = h.roof.overhang;
+  const X0 = b.x0 - ov.W, X1 = b.x1 + ov.E, Y0 = b.y0 - ov.N, Y1 = b.y1 + ov.S;
+  const fluid = h.style === "modern" && (h.roof.form === "wave" || h.roof.form === "mono" || h.roof.form === "butterfly");
+  if (!fluid) return [[X0, Y0], [X1, Y0], [X1, Y1], [X0, Y1]];
+  // Rounded plan corners, and for wave roofs ends that flare out towards the high side.
+  const r = Math.min(2.2, (Y1 - Y0) / 3);
+  const inset = (y: number) => {
+    const d = Math.min(y - Y0, Y1 - y);
+    if (d >= r) return 0;
+    return r - Math.sqrt(Math.max(0, r * r - (r - d) * (r - d)));
+  };
+  const flare = (y: number) => {
+    if (h.roof.form !== "wave") return 0;
+    const t = (y - Y0) / (Y1 - Y0);
+    return 1.6 * Math.pow(h.roof.lowSide === "N" ? t : 1 - t, 2);
+  };
+  const n = 32;
+  const right: [number, number][] = [], left: [number, number][] = [];
+  for (let i = 0; i <= n; i++) {
+    const y = Y0 + ((Y1 - Y0) * i) / n;
+    right.push([X1 + flare(y) - inset(y), y]);
+    left.push([X0 - flare(y) + inset(y), y]);
+  }
+  return [...right, ...left.reverse()];
+}
+
+export function polygonArea(p: [number, number][]) {
+  let a = 0;
+  for (let i = 0; i < p.length; i++) {
+    const [x0, y0] = p[i], [x1, y1] = p[(i + 1) % p.length];
+    a += x0 * y1 - x1 * y0;
+  }
+  return Math.abs(a) / 2;
+}

@@ -1,7 +1,7 @@
 // 2D floor plan drawn from the HouseModel as SVG, in metres. Works without
 // WebGL, prints cleanly, and is the source of the downloadable plan.
 import type { HouseModel, Opening, Room, Side, WallSeg } from "@/core/house";
-import { isOutdoor } from "@/core/house";
+import { isOutdoor, roofOutline } from "@/core/house";
 
 const FILL: Record<string, string> = {
   living: "#f6ead2",
@@ -15,6 +15,7 @@ const FILL: Record<string, string> = {
   veranda: "url(#hatch)",
   breezeway: "url(#hatch)",
   court: "#e4ecd9",
+  terrace: "#efe3cf",
 };
 
 type Props = { house: HouseModel; level?: 0 | 1; title?: string; dims?: boolean; compact?: boolean; id?: string };
@@ -24,7 +25,8 @@ const f1 = (x: number) => x.toFixed(2).replace(/0$/, "");
 export function Plan({ house: h, level = 0, title, dims = true, compact = false, id }: Props) {
   const b = h.bounds;
   const ov = h.roof.overhang;
-  const X0 = b.x0 - ov.W, X1 = b.x1 + ov.E, Y0 = b.y0 - ov.N, Y1 = b.y1 + ov.S;
+  const X0 = b.x0 - ov.W, X1 = b.x1 + ov.E;
+  const Y0 = Math.min(b.y0 - ov.N, ...h.rooms.map((r) => r.y)), Y1 = Math.max(b.y1 + ov.S, ...h.rooms.map((r) => r.y + r.d));
   const m = dims ? 2.4 : 0.8;
   const showTank = !!h.tank && level === 0 && !compact;
   const tankR = showTank ? Math.sqrt(h.tank!.litres / 1000 / (Math.PI * 2)) : 0;
@@ -58,7 +60,8 @@ export function Plan({ house: h, level = 0, title, dims = true, compact = false,
         </text>
       )}
       {/* Roof edge */}
-      {level === h.levels - 1 && h.roof.form !== "flat" && <rect x={X0} y={Y0} width={X1 - X0} height={Y1 - Y0} fill="none" stroke="#999" strokeWidth={0.04} strokeDasharray="0.25 0.15" />}
+      {level === h.levels - 1 && (h.roof.form !== "flat" || h.roof.overhang.N > 0.3) && <polygon points={roofOutline(h).map((p) => p.join(",")).join(" ")} fill="none" stroke="#999" strokeWidth={0.04} strokeDasharray="0.25 0.15" />}
+      {level === h.levels - 1 && h.roof.form === "butterfly" && <line x1={X0} y1={(b.y0 + b.y1) / 2} x2={X1} y2={(b.y0 + b.y1) / 2} stroke="#999" strokeWidth={0.03} strokeDasharray="0.1 0.1" />}
       {/* Rooms */}
       {rooms.map((r) => (
         <rect key={r.id} x={r.x} y={r.y} width={r.w} height={r.d} fill={FILL[r.kind] ?? "#f4f1ea"} />
@@ -88,6 +91,29 @@ export function Plan({ house: h, level = 0, title, dims = true, compact = false,
       {ops.map((o) => (
         <OpeningMark key={o.id} o={o} h={h} walls={walls} />
       ))}
+      {/* Pool */}
+      {h.pool && level === 0 && <rect x={h.pool.x} y={h.pool.y} width={h.pool.w} height={h.pool.d} fill="#cfe6ec" stroke="#5a9fb0" strokeWidth={0.04} />}
+      {/* Sun screens */}
+      {walls
+        .filter((w) => h.screens.includes(w.side) && !w.facesRoom)
+        .map((w) => {
+          const off = (w.side === "N" || w.side === "W" ? -1 : 1) * (t / 2 + 0.4);
+          return w.side === "N" || w.side === "S" ? (
+            <line key={`scr${w.id}`} x1={w.a0 - 0.15} y1={w.c + off} x2={w.a1 + 0.15} y2={w.c + off} stroke="#b07a5a" strokeWidth={0.06} strokeDasharray="0.06 0.06" />
+          ) : (
+            <line key={`scr${w.id}`} x1={w.c + off} y1={w.a0 - 0.15} x2={w.c + off} y2={w.a1 + 0.15} stroke="#b07a5a" strokeWidth={0.06} strokeDasharray="0.06 0.06" />
+          );
+        })}
+      {/* Pilotis */}
+      {level === 0 &&
+        h.floor.type === "piers" &&
+        (() => {
+          const nx = Math.ceil((b.x1 - b.x0) / 3), ny = Math.ceil((b.y1 - b.y0) / 3);
+          const out = [];
+          for (let i = 0; i <= nx; i++)
+            for (let j = 0; j <= ny; j++) out.push(<circle key={`p${i}-${j}`} cx={b.x0 + 0.3 + ((b.x1 - b.x0 - 0.6) * i) / nx} cy={b.y0 + 0.3 + ((b.y1 - b.y0 - 0.6) * j) / ny} r={0.13} fill="none" stroke="#777" strokeWidth={0.03} />);
+          return out;
+        })()}
       {/* Veranda posts */}
       {level === 0 &&
         rooms

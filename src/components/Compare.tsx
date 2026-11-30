@@ -44,8 +44,8 @@ export default function Compare() {
         if (dead) break;
         const c = it.r.climate;
         v.setHouse(it.r.design.house, { lat: c.lat, lon: c.lon, utcOffset: c.utcOffset, cls: it.r.analysis.cls });
-        v.setTime(it.r.diagnosis.hottestMonth + 1, 15);
-        v.frame();
+        v.setTime(it.r.diagnosis.hottestMonth + 1, 16.5);
+        v.frame(1.25);
         await new Promise((r) => setTimeout(r, 30));
         const url = v.snapshot();
         setThumbs((t) => ({ ...t, [it.id]: url }));

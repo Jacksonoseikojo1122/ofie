@@ -66,8 +66,26 @@ export function createLib(THREE: Three, tex: Textures) {
     roomBed: std({ color: 0xc8d6e0, roughness: 0.8 }),
     roomWet: std({ color: 0xbfe0dc, roughness: 0.6 }),
     roomService: std({ color: 0xd9d3c7, roughness: 0.8 }),
+    // Modern style.
+    gfrc: new THREE.MeshPhysicalMaterial({ map: tex.scaled("plaster", 4), color: 0xf4f2ed, roughness: 0.42, clearcoat: 0.25, clearcoatRoughness: 0.4 }),
+    gfrcRoof: new THREE.MeshPhysicalMaterial({ color: 0xf6f5f1, roughness: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.2, side: THREE.DoubleSide }),
+    greyRoof: new THREE.MeshPhysicalMaterial({ color: 0x8d9194, roughness: 0.4, metalness: 0.3, clearcoat: 0.3, side: THREE.DoubleSide }),
+    renderSand: tx("plaster", 3, { color: 0xe6d3b3, roughness: 0.9 }, 1.0),
+    shadowBase: std({ color: 0x34322e, roughness: 0.9 }),
+    claddingBlack: tx("boards", 1.0, { color: 0x3a3b3c, roughness: 0.75 }, 0.6),
+    soffit: tx("boards", 0.9, { color: 0xffe6c4, roughness: 0.6 }, 0.25),
+    terrazzo: tx("terrazzo", 1.4, { roughness: 0.35 }),
+    alu: std({ color: 0x26282a, metalness: 0.7, roughness: 0.32 }),
+    tinted: new THREE.MeshPhysicalMaterial({ color: 0x24343d, metalness: 0.2, roughness: 0.02, transparent: true, opacity: 0.72, clearcoat: 1, envMapIntensity: 3.2, depthWrite: false, side: THREE.DoubleSide }),
+    water: new THREE.MeshPhysicalMaterial({ color: 0x3f97a8, roughness: 0.05, transparent: true, opacity: 0.82, normalMap: tex.scaled("waterN", 3), normalScale: new THREE.Vector2(0.6, 0.6), envMapIntensity: 1.4 }),
+    screen: std({ map: tex.scaled("voronoi", 1.6), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5, color: 0xf3f0ea }),
+    screenWarm: std({ map: tex.scaled("voronoi", 1.2), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.7, color: 0xd9a882 }),
+    seamDark: tx("seam", 1, { color: 0x6c7074, metalness: 0.5, roughness: 0.45, side: THREE.DoubleSide }),
+    column: std({ color: 0xf1f1ee, roughness: 0.35, metalness: 0.1 }),
+    gravel: tx("sand", 2, { color: 0xcfc6b8, roughness: 1 }, 0.8),
+    stepping: tx("concrete", 2, { color: 0xe3e0d8, roughness: 0.8 }, 0.4),
   };
-  const noCast = new Set<string>(["glass", "blade", "mesh", "sun"]);
+  const noCast = new Set<string>(["glass", "blade", "mesh", "sun", "tinted", "water"]);
   return { m, noCast, dispose: () => Object.values(m).forEach((x) => x.dispose()) };
 }
 
@@ -182,7 +200,7 @@ export type WallOpening = {
 
 /** A straight wall from a to c (plan x, z), with openings. The outside face
  *  is on the right-hand side when walking from a to c (local +z). */
-export function wall(b: Builder, mat: MatKey, a: [number, number], c: [number, number], y0: number, h: number, t: number, openings: WallOpening[] = [], inner: MatKey = mat, frame: MatKey = "frame") {
+export function wall(b: Builder, mat: MatKey, a: [number, number], c: [number, number], y0: number, h: number, t: number, openings: WallOpening[] = [], inner: MatKey = mat, frame: MatKey = "frame", glass: MatKey = "glass", slim = false) {
   const dx = c[0] - a[0], dz = c[1] - a[1];
   const L = Math.hypot(dx, dz);
   const ang = Math.atan2(dz, dx);
@@ -205,7 +223,7 @@ export function wall(b: Builder, mat: MatKey, a: [number, number], c: [number, n
       solid(cur, s, 0, h);
       solid(s, e, 0, sill);
       solid(s, e, head, h);
-      const f = 0.05;
+      const f = slim ? 0.035 : 0.05;
       if (o.kind !== "open") {
         b.box(frame, s, sill, -0.05, s + f, head, 0.05);
         b.box(frame, e - f, sill, -0.05, e, head, 0.05);
@@ -213,14 +231,14 @@ export function wall(b: Builder, mat: MatKey, a: [number, number], c: [number, n
         if (sill > 0) b.box(frame, s, sill, -0.05, e, sill + f, 0.05);
       }
       if (o.kind === "glass" || o.kind === "glazedDoor") {
-        b.box("glass", s, sill, -0.012, e, head, 0.012);
-        const panes = Math.max(1, Math.round((e - s) / 0.9));
+        b.box(glass, s, sill, -0.012, e, head, 0.012);
+        const panes = Math.max(1, Math.round((e - s) / (slim ? 1.4 : 0.9)));
         for (let i = 1; i < panes; i++) {
           const x = s + (i * (e - s)) / panes;
           b.box(frame, x - 0.022, sill, -0.04, x + 0.022, head, 0.04);
         }
       } else if (o.kind === "louvre") {
-        b.box("glass", s + f, sill + f, -0.008, e - f, head - f, 0.008);
+        b.box(glass, s + f, sill + f, -0.008, e - f, head - f, 0.008);
         const n = Math.max(3, Math.round((head - sill) / 0.11));
         for (let i = 1; i < n; i++) {
           const y = sill + (i * (head - sill)) / n;
@@ -235,7 +253,7 @@ export function wall(b: Builder, mat: MatKey, a: [number, number], c: [number, n
           b.box(frame, s + f, y - 0.01, 0.02, e - f, y + 0.01, 0.06);
         }
       } else if (o.kind === "door") {
-        b.box("door", s + f, 0, -0.03, e - f, head - f, 0.03);
+        b.box(slim ? "soffit" : "door", s + f, 0, -0.03, e - f, head - f, 0.03);
       }
       if (o.hood) b.box("concreteLight", s - 0.15, head + 0.05, t / 2, e + 0.15, head + 0.14, t / 2 + o.hood);
       cur = e;

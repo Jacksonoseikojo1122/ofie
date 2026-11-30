@@ -32,6 +32,7 @@ import {
   isOutdoor,
   floorArea,
   roofRise,
+  compass,
 } from "./house.ts";
 import type { Analysis, MoveState } from "./strategies.ts";
 import { overhangFor, sunTable } from "./irradiance.ts";
@@ -144,7 +145,7 @@ function courtyardTemplate(beds: 2 | 3): Room[] {
   return rooms;
 }
 
-function compactTemplate(beds: 1 | 2 | 3, porch: number): Room[] {
+function compactTemplate(beds: 1 | 2 | 3, porch: number, terrace = 0): Room[] {
   const p = program(beds);
   const dN = 3.6, dH = 1.2, dS = 3.6;
   const others = p.bedrooms.slice(1).reverse();
@@ -168,6 +169,10 @@ function compactTemplate(beds: 1 | 2 | 3, porch: number): Room[] {
   if (porch > 0) {
     const liv = rooms.find((r) => r.kind === "living")!;
     rooms.push({ id: "", kind: "veranda", name: "Porch", x: liv.x, y: fix(dN + dH + dS), w: liv.w, d: fix(porch), level: 0 });
+  } else if (terrace > 0) {
+    const kit = rooms.find((r) => r.kind === "kitchen")!;
+    const liv = rooms.find((r) => r.kind === "living")!;
+    rooms.push({ id: "", kind: "terrace", name: "Terrace", x: kit.x, y: fix(dN + dH + dS), w: fix(liv.x + liv.w - kit.x), d: fix(terrace), level: 0 });
   }
   return rooms;
 }
@@ -228,6 +233,9 @@ type OpeningRules = {
   vents: boolean;
   hoods: Record<Side, number>;
   crossVent: boolean;
+  /** Widest single window per side (modern style: tall narrow slots facing east and west). */
+  maxUnit: Record<Side, number>;
+  modern: boolean;
 };
 
 const DOOR_PRIORITY: RoomKind[] = ["hall", "veranda", "breezeway", "stair", "living", "kitchen"];
@@ -264,7 +272,7 @@ function placeOpenings(rooms: Room[], walls: WallSeg[], interior: ReturnType<typ
     return free.get(id)!;
   };
   const add = (o: Omit<Opening, "id">) => openings.push({ ...o, id: `o${openings.length}` });
-  const doorHead = 2.1;
+  const doorHead = rules.modern ? Math.min(rules.head, 2.6) : 2.1;
 
   // 1. Doors between rooms and from rooms to outdoor circulation.
   const done = new Set<string>();
@@ -291,14 +299,16 @@ function placeOpenings(rooms: Room[], walls: WallSeg[], interior: ReturnType<typ
     if (r.kind === "kitchen") pri = (k) => (k === "living" ? 0 : k === "breezeway" ? 1 : DOOR_PRIORITY.indexOf(k) < 0 ? 99 : DOOR_PRIORITY.indexOf(k) + 2);
     if (r.kind === "wc" || r.kind === "bath") pri = (k) => (k === "hall" ? 0 : k === "stair" ? 1 : k === "breezeway" ? 2 : k === "veranda" ? 3 : k === "kitchen" ? 5 : k === "living" ? 6 : 9);
     cands.sort((p, q) => pri(p.target.kind) - pri(q.target.kind) || q.a1 - q.a0 - (p.a1 - p.a0));
-    const w = r.kind === "bath" || r.kind === "wc" || r.kind === "store" ? 0.8 : 0.9;
+    const w0 = r.kind === "bath" || r.kind === "wc" || r.kind === "store" ? 0.8 : 0.9;
     for (const c of cands) {
+      const w = rules.modern && c.exterior && r.kind === "bed" ? Math.min(1.5, c.a1 - c.a0 - 0.6) : w0;
       if (pri(c.target.kind) >= 99 || c.target.kind === "bed" || c.target.kind === "bath" || c.target.kind === "wc") continue;
       const fr = freeOf(c.wall, c.a0, c.a1);
       const at = placeInFree(fr, w, c.exterior ? "start" : "centre");
       if (at == null) continue;
       free.set(c.wall, reserve(fr, at, w));
-      add({ kind: "door", room: r.id, level: r.level, wall: c.wall, exterior: c.exterior, side: c.side, at, width: w, sill: 0, head: doorHead, openable: 0, hood: 0 });
+      const glazed = rules.modern && c.exterior && r.kind === "bed";
+      add({ kind: glazed ? "glazedDoor" : "door", room: r.id, level: r.level, wall: c.wall, exterior: c.exterior, side: c.side, at, width: w, sill: 0, head: doorHead, openable: glazed ? 0.5 : 0, hood: 0 });
       done.add(r.id);
       break;
     }
@@ -310,7 +320,7 @@ function placeOpenings(rooms: Room[], walls: WallSeg[], interior: ReturnType<typ
     const out = walls.filter((w) => w.room === r.id && w.facesRoom && w.a1 - w.a0 >= 1.5).sort((p, q) => q.a1 - q.a0 - (p.a1 - p.a0))[0];
     const ext = out ?? walls.filter((w) => w.room === r.id && w.side === "S" && w.a1 - w.a0 >= 1.2)[0] ?? walls.filter((w) => w.room === r.id && w.a1 - w.a0 >= 1.2)[0];
     if (!ext) continue;
-    const w = out ? 1.8 : 1.0;
+    const w = out ? (rules.modern ? Math.min(3.6, snap(out.a1 - out.a0 - 1.2, 0.3)) : 1.8) : 1.0;
     const fr = freeOf(ext.id, ext.a0, ext.a1);
     const at = placeInFree(fr, w);
     if (at == null) continue;
@@ -349,6 +359,8 @@ function placeOpenings(rooms: Room[], walls: WallSeg[], interior: ReturnType<typ
       const ws = segs.map((s) => {
         let w = rules.weights[s.side] * (s.a1 - s.a0);
         if (rules.crossVent && habitable) w = (s.a1 - s.a0) * (s.side === "N" || s.side === "S" ? 1 : rules.weights[s.side]);
+        // Modern: put most of the glass where a veranda or courtyard shades it.
+        if (rules.modern && s.facesRoom && s.faces !== "terrace") w *= 2.5;
         wsum += w;
         return w;
       });
@@ -357,22 +369,28 @@ function placeOpenings(rooms: Room[], walls: WallSeg[], interior: ReturnType<typ
         if (ws[i] <= 0) return;
         let a = (target * ws[i]) / wsum;
         const len = s.a1 - s.a0;
-        let width = Math.min(len - 0.6, snap(a / H, 0.3));
-        if (width < 0.6) {
-          if (a / H < 0.3) return;
-          width = Math.min(len - 0.6, 0.6);
+        let width = Math.min(len - 0.6, snap(a / H, 0.15));
+        if (width < 0.45) {
+          if (a / H < 0.2) return;
+          width = Math.min(len - 0.6, 0.45);
           if (width < 0.45) return;
         }
-        const parts = width > 2.4 ? Math.ceil(width / 2.4) : 1;
-        const pw = snap(width / parts, 0.3) || 0.6;
-        for (let k = 0; k < parts; k++) {
+        const unit = rules.maxUnit[s.side];
+        const parts = width > unit ? Math.ceil(width / unit) : 1;
+        const pw = Math.max(0.45, snap(width / parts, 0.15));
+        // Place units; if one does not fit beside a door, use the widest gap
+        // left and carry on until the area is placed or the wall is full.
+        for (let k = 0; k < parts + 3 && a > 0.2; k++) {
           const fr = freeOf(s.id, s.a0, s.a1);
-          const at = placeInFree(fr, pw);
+          const widest = fr.reduce((m, [p, q]) => Math.max(m, q - p), 0);
+          const ww = Math.min(pw, Math.floor(((widest - 0.05) / 0.15)) * 0.15, Math.max(0.45, snap(a / H, 0.15)));
+          if (ww < 0.45) break;
+          const at = placeInFree(fr, ww);
           if (at == null) break;
-          free.set(s.id, reserve(fr, at, pw, 0.3));
+          free.set(s.id, reserve(fr, at, ww, 0.3));
           const kind = wet ? "window" : rules.glazingKind;
-          add({ kind, room: r.id, level: r.level, wall: s.id, exterior: true, side: s.side, at, width: pw, sill, head, openable: rules.openable, hood: s.facesRoom ? 0 : rules.hoods[s.side] });
-          a -= pw * H;
+          add({ kind, room: r.id, level: r.level, wall: s.id, exterior: true, side: s.side, at, width: fix(ww), sill, head, openable: rules.openable, hood: s.facesRoom ? 0 : rules.hoods[s.side] });
+          a -= ww * H;
         }
       });
     }
@@ -402,6 +420,8 @@ export function generateHouse({ c, d, a, brief, moves }: GenInput): HouseModel {
   const eqSide: Side = "S";
   const ceiling = moves.compactWarm ? 2.5 : moves.raisedOpen || moves.courtyard || moves.crossVent ? 3.0 : 2.7;
 
+  const style = brief.style ?? "modern";
+  const modern = style === "modern";
   // Typology.
   let typology: Typology = "compact";
   if (moves.compactWarm && brief.beds === 3) typology = "compact2";
@@ -409,8 +429,10 @@ export function generateHouse({ c, d, a, brief, moves }: GenInput): HouseModel {
   else if (moves.crossVent) typology = "split";
 
   // Window geometry and sun-sized overhangs per side.
-  const sill = moves.crossVent ? 0.6 : cold ? 0.8 : 0.9;
-  const head = 2.1;
+  // Modern style: tall windows (floor to near ceiling) where the eaves can
+  // shade them; simple style: ordinary windows.
+  const sill = modern ? (cold ? 0.4 : 0.3) : moves.crossVent ? 0.6 : cold ? 0.8 : 0.9;
+  const head = modern ? Math.round((ceiling - 0.25) * 100) / 100 : 2.1;
   const sun = sunTable(c);
   const real = (s: Side) => {
     // Template side -> real azimuth, after mirroring and rotation.
@@ -438,7 +460,7 @@ export function generateHouse({ c, d, a, brief, moves }: GenInput): HouseModel {
   if (typology === "split") rooms = splitTemplate(brief.beds, verandaS);
   else if (typology === "courtyard") rooms = courtyardTemplate(brief.beds as 2 | 3);
   else if (typology === "compact2") rooms = compact2Template();
-  else rooms = compactTemplate(brief.beds, verandaS >= 1.8 ? verandaS : moves.overhangs && over.S > 0.9 ? 1.8 : 0);
+  else rooms = compactTemplate(brief.beds, verandaS >= 1.8 ? verandaS : moves.overhangs && over.S > 0.9 ? 1.8 : 0, modern && !cold ? 2.4 : 0);
   if (verandaS > 0) notes.push(`The ${south ? "north" : "south"} side needs about ${verandaS.toFixed(1)} m of shade, so it gets a veranda rather than plain eaves.`);
 
   // Buffer on the west: templates have stores and wet rooms at x min. Without
@@ -463,15 +485,17 @@ export function generateHouse({ c, d, a, brief, moves }: GenInput): HouseModel {
   const weights: Record<Side, number> = { N: 1, E: 1, S: 1, W: 1 };
   if (moves.westShade) weights.W = 0.25;
   if (moves.sunWindows) {
-    weights[mapSide("S")] = cold ? 1.8 : 1.6;
-    weights[mapSide("N")] = cold ? 0.3 : 0.6;
+    weights[mapSide("S")] = cold ? (modern ? 3.2 : 1.8) : 1.6;
+    weights[mapSide("N")] = cold ? (modern ? 0.2 : 0.3) : 0.6;
     weights.E = cold ? 0.6 : weights.E;
     if (cold) weights.W = 0.6;
   }
   let wfr = 0.15;
   if (moves.crossVent) wfr = 0.2;
   if (moves.courtyard) wfr = 0.13;
-  if (cold) wfr = 0.15;
+  if (cold) wfr = modern ? 0.24 : 0.15;
+  // Modern style: more glass, placed where verandas, courtyards and screens shade it.
+  if (modern && !cold) wfr = a.cls === "hot-humid" ? 0.3 : a.cls === "hot-dry" ? 0.18 : 0.22;
   const glazingKind: OpeningRules["glazingKind"] = moves.crossVent || moves.raisedOpen ? "louvre" : "window";
   const hoods: Record<Side, number> = { N: 0, E: 0, S: 0, W: 0 };
   if (flatRoof && moves.overhangs) for (const s of SIDES) hoods[s] = fix(Math.min(s === "E" || s === "W" ? 0.9 : 1.2, Math.max(0.45, overhangFor(c, sun, sideAzimuth(s, rotation), 0.15, head - sill, a.warm).depth)));
@@ -482,9 +506,11 @@ export function generateHouse({ c, d, a, brief, moves }: GenInput): HouseModel {
     head,
     glazingKind,
     openable: glazingKind === "louvre" ? 0.85 : cold ? 0.5 : 0.8,
-    vents: moves.nightVent || moves.crossVent || moves.raisedOpen,
+    vents: moves.nightVent || moves.crossVent || moves.raisedOpen || (modern && a.cls === "mild"),
     hoods,
     crossVent: moves.crossVent,
+    modern,
+    maxUnit: modern ? { N: 2.4, S: cold ? 3.6 : 2.4, E: moves.westShade || a.cls === "hot-dry" ? 0.6 : 1.2, W: moves.westShade || a.cls === "hot-dry" ? 0.6 : 1.2 } : { N: 2.4, S: 2.4, E: 2.4, W: 2.4 },
   }, ceiling);
 
   // Constructions.
@@ -510,7 +536,7 @@ export function generateHouse({ c, d, a, brief, moves }: GenInput): HouseModel {
     roof = {
       form: "flat",
       pitch: 1,
-      overhang: { N: 0.15, E: 0.15, S: 0.15, W: 0.15 },
+      overhang: modern ? { N: 0.6, E: 0.6, S: 0.6, W: 0.6 } : { N: 0.15, E: 0.15, S: 0.15, W: 0.15 },
       lowSide,
       covering: moves.coolRoof ? "Concrete slab, 50 mm insulation, white reflective coating" : "Concrete slab, bare",
       alpha: moves.coolRoof ? 0.3 : 0.7,
@@ -524,16 +550,21 @@ export function generateHouse({ c, d, a, brief, moves }: GenInput): HouseModel {
       colour: moves.coolRoof ? "white" : "concrete",
     };
   } else {
-    const form: RoofBuild["form"] = cold ? "gable" : moves.rainRoof ? "mono" : "hip";
-    const pitch = cold ? 35 : form === "mono" ? (heavyRain ? 18 : 12) : 22;
+    let form: RoofBuild["form"] = cold ? "gable" : moves.rainRoof ? "mono" : "hip";
+    if (modern && !cold) {
+      // Modern: one sweeping roof that is also the shade and the rain collector.
+      if (a.cls === "hot-humid") form = heavyRain ? "butterfly" : "wave";
+      else form = "mono";
+    }
+    const pitch = cold ? 35 : form === "mono" || form === "wave" ? (heavyRain ? 18 : 12) : form === "butterfly" ? 15 : 22;
     const insul = moves.compactWarm ? 300 : cold ? 150 : moves.coolRoof ? 75 : 0;
     const reflective = moves.coolRoof && a.warmShare >= a.coolShare;
     roof = {
       form,
       pitch,
-      overhang: cold ? { N: 0.4, E: 0.4, S: Math.max(0.4, realOver.S), W: 0.4 } : realOver,
+      overhang: cold ? (modern ? { N: 0.15, E: 0.15, S: Math.max(0.15, Math.min(0.6, realOver.S)), W: 0.15 } : { N: 0.4, E: 0.4, S: Math.max(0.4, realOver.S), W: 0.4 }) : realOver,
       lowSide,
-      covering: cold ? "Concrete tiles on battens" : reflective ? "Pre-painted white metal sheet, reflective foil under" : moves.coolRoof ? "Pre-painted mid-grey metal sheet" : "Galvanised or dark metal sheet",
+      covering: cold ? (modern ? "Dark standing-seam metal on battens" : "Concrete tiles on battens") : reflective ? "Pre-painted white metal sheet, reflective foil under" : moves.coolRoof ? "Pre-painted mid-grey metal sheet" : "Galvanised or dark metal sheet",
       alpha: cold ? 0.65 : reflective ? 0.3 : moves.coolRoof ? 0.6 : 0.65,
       emissivity: reflective || cold || moves.coolRoof ? 0.85 : 0.4,
       type: "void",
@@ -550,7 +581,10 @@ export function generateHouse({ c, d, a, brief, moves }: GenInput): HouseModel {
   // contact with the ground helps (it stays near the annual mean), so the
   // raised floor is a solid plinth rather than piers. See docs/how-it-works.md.
   let floor: FloorBuild = { type: "slab", height: 0.3, U: 0.7, kappa: 110, ground: true };
-  if (moves.floodFloor) floor = { type: "plinth", height: brief.floods === "yes" ? 0.9 : 0.6, U: 0.7, kappa: 110, ground: true };
+  if (moves.floodFloor && modern) {
+    floor = { type: "piers", height: brief.floods === "yes" ? 0.9 : 0.6, U: 1.2, kappa: 110, ground: false };
+    notes.push("In the modern style the raised floor is a concrete slab on slim columns (pilotis), so air and flood water pass under it. The comfort estimate includes the loss of ground contact.");
+  } else if (moves.floodFloor) floor = { type: "plinth", height: brief.floods === "yes" ? 0.9 : 0.6, U: 0.7, kappa: 110, ground: true };
   if (moves.compactWarm) floor = { ...floor, U: 0.12 };
   else if (cold) floor = { ...floor, U: 0.25 };
 
@@ -586,11 +620,27 @@ export function generateHouse({ c, d, a, brief, moves }: GenInput): HouseModel {
     infiltrationAch: moves.compactWarm ? 0.3 : cold ? 0.6 : glazingKind === "louvre" ? 1.5 : 1.0,
     westShade: { trees: moves.westShade, screen: moves.westShade && typology !== "courtyard" },
     tank: null,
+    style,
+    screens: [],
+    clerestory: false,
+    pool: null,
     bounds: boundsOf(rooms),
     equatorSide: south ? "N" : eqSide,
     notes,
   };
-  if (house.roof.form === "mono" && roofRise(house) > 2.2) house.roof.pitch = Math.round((Math.atan(2.2 / (house.bounds.y1 - house.bounds.y0 + house.roof.overhang.N + house.roof.overhang.S)) * 180) / Math.PI);
+  if (modern) {
+    // Perforated screens on the sun-struck facades that are not already shaded by verandas.
+    const scr = new Set<Side>();
+    if (moves.westShade || a.cls === "hot-dry") scr.add("W");
+    if (!cold && a.warmShare >= 0.15 && a.wallSunWarm.E > 60) scr.add("E");
+    if (a.cls === "hot-dry") scr.add(mapSide("S"));
+    house.screens = [...scr];
+    house.clerestory = a.cls === "mild" && house.roof.form === "mono";
+    const court = rooms.find((r) => r.kind === "court");
+    if (court) house.pool = { x: fix(court.x + 0.9), y: fix(court.y + 0.9), w: fix(court.w - 1.8), d: fix(Math.max(0.9, court.d - 1.8)) };
+    if (house.screens.length) notes.push(`Perforated screens stand 0.4 m in front of the ${house.screens.map((s) => compass(sideAzimuth(s, rotation))).join(", ")} walls. They let air and some light through and cut direct sun on those walls by about half.`);
+  }
+  if ((house.roof.form === "mono" || house.roof.form === "wave") && roofRise(house) > 2.2) house.roof.pitch = Math.round((Math.atan(2.2 / (house.bounds.y1 - house.bounds.y0 + house.roof.overhang.N + house.roof.overhang.S)) * 180) / Math.PI);
   return house;
 }
 
@@ -607,7 +657,8 @@ export function generateBaseline({ c, d, a, brief }: Omit<GenInput, "moves">): H
   ) as MoveState;
   off.axisEW = true;
   off.westShade = false;
-  const h = generateHouse({ c, d, a, brief, moves: off });
+  const h = generateHouse({ c, d, a, brief: { ...brief, style: "simple" }, moves: off });
+  h.brief = brief;
   h.label = "Typical local house";
   h.roof = { ...h.roof, form: "hip", pitch: 22, overhang: { N: 0.45, E: 0.45, S: 0.45, W: 0.45 } };
   h.ceilingHeight = cold ? 2.5 : 2.7;

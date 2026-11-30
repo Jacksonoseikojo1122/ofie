@@ -54,6 +54,7 @@ export function readUrl(search: string): UrlState {
     beds: beds === 1 || beds === 2 || beds === 3 ? beds : 3,
     floods: (["yes", "no", "unsure"] as const).find((f) => f === q.get("floods")) ?? city?.floods ?? "unsure",
     terrain: (["open", "suburban", "urban"] as const).find((f) => f === q.get("terrain")) ?? "suburban",
+    style: q.get("style") === "simple" ? "simple" : "modern",
   };
   brief.people = brief.beds === 3 ? 5 : brief.beds === 2 ? 4 : 2;
   const overrides: Partial<MoveState> = {};
@@ -74,6 +75,7 @@ export function writeUrl(s: UrlState) {
   const city = s.place.kind === "city" ? CITIES.find((c) => c.id === (s.place as { id: string }).id) : null;
   if (s.brief.floods !== (city?.floods ?? "unsure")) q.set("floods", s.brief.floods);
   if (s.brief.terrain !== "suburban") q.set("terrain", s.brief.terrain);
+  if (s.brief.style === "simple") q.set("style", "simple");
   const on = MOVE_ORDER.filter((id) => s.overrides[id] === true);
   const off = MOVE_ORDER.filter((id) => s.overrides[id] === false);
   if (on.length) q.set("on", on.join(","));

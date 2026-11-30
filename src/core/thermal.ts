@@ -82,6 +82,8 @@ export type SimModel = {
   terrain: "open" | "suburban" | "urban";
   eavesHeight: number;
   people: number;
+  /** Long-wave loss from walls to the sky (ISO 13790 11.3.5). On unless a test turns it off. */
+  skyLoss?: boolean;
 };
 
 /** Turn a HouseModel into the numbers the network needs. */
@@ -102,26 +104,35 @@ export function simModel(h: HouseModel): SimModel {
     // Depth of shade in front of this wall.
     let P = 0;
     let e = 0;
-    if (facing && facing.kind !== "court") {
+    if (facing && facing.kind === "terrace") {
+      // Open terrace: no roof over it, so only the eaves shade the wall.
+      P = w.level === topLevel ? h.roof.overhang[w.side] ?? 0 : 0;
+      e = h.ceilingHeight + eavesAbove(h, w.side) - 2.1;
+    } else if (facing && facing.kind !== "court") {
       const depth = w.side === "N" || w.side === "S" ? facing.d : facing.w;
       P = depth + (h.roof.overhang[w.side] ?? 0);
       e = h.ceilingHeight - 2.1;
     } else if (facing && facing.kind === "court") {
       P = 0.6; // courtyard walls are shaded in part by the wings around them
       e = 0.3;
-    } else if (w.level === topLevel && h.roof.form !== "flat") {
+    } else if (w.level === topLevel && (h.roof.form !== "flat" || (h.roof.overhang[w.side] ?? 0) > 0.3)) {
       P = h.roof.overhang[w.side] ?? 0;
       e = h.ceilingHeight + eavesAbove(h, w.side) - 2.1;
     }
     const westish = az > 200 && az < 340;
-    const screen = h.westShade.trees && westish ? 0.6 : 0;
+    // Trees on the west cut direct sun by about 60 %; a perforated screen
+    // (about 50 % open) halves it. Both together: 80 %.
+    const tree = h.westShade.trees && westish ? 0.6 : 0;
+    const scr = h.screens.includes(w.side) && !w.facesRoom ? 0.5 : 0;
+    const screen = 1 - (1 - tree) * (1 - scr);
     for (const o of h.openings) {
       if (o.wall !== w.id) continue;
       const a = o.width * (o.head - o.sill);
       if (o.kind === "door") continue; // opaque door: counted as wall
       opArea -= a;
       const glazed = o.kind !== "vent";
-      const g = glazed ? (o.kind === "glazedDoor" ? 0.6 : h.glazing.g) * (1 - h.glazing.frame) : 0;
+      // ISO 13790 11.3.3: g_gl = F_w g_n, F_w = 0.9 for non-scattering glazing (angle of incidence).
+      const g = glazed ? 0.9 * (o.kind === "glazedDoor" ? 0.6 : h.glazing.g) * (1 - h.glazing.frame) : 0;
       const ownHood = o.hood > 0 ? { P: o.hood, e: 0.15 } : null;
       windows.push({
         az,
@@ -293,7 +304,7 @@ export function simulate(c: ClimateYear, m: SimModel, opt: SimOptions = { heatSe
       const w = m.walls[wi];
       const beam = wallIrr[wi].beam[i], diffuse = wallIrr[wi].diffuse[i];
       const I = beam * (1 - w.screen) + diffuse;
-      phiSol += w.alpha * R_SE * w.U * w.area * I - R_SE * w.U * w.area * H_R * SKY_DT * 0.5;
+      phiSol += w.alpha * R_SE * w.U * w.area * I - (m.skyLoss === false ? 0 : R_SE * w.U * w.area * H_R * SKY_DT * 0.5);
     }
 
     // Roof node: sol-air on the outer skin, vented roof space, ceiling.
@@ -331,6 +342,9 @@ export function simulate(c: ClimateYear, m: SimModel, opt: SimOptions = { heatSe
         break;
       case "cold-climate":
         open = Te > 12 && inside > 24 && Te < inside;
+        break;
+      case "closed":
+        open = false;
         break;
     }
     if (opt.coolSet != null) open = false;

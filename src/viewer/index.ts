@@ -7,6 +7,7 @@ import { createStage, reducedMotion } from "./stage";
 import { createSky } from "./sky";
 import { createTextures } from "./textures";
 import { createLib, disposeTree } from "./kit";
+import { fbm } from "./textures";
 import { buildHouse, type BuildCtx } from "./house3d";
 
 export type ViewerPlace = { lat: number; lon: number; utcOffset: number; cls: BuildCtx["cls"] };
@@ -15,7 +16,7 @@ export type Viewer = {
   setHouse: (h: HouseModel, place: ViewerPlace) => void;
   setTime: (month: number, hour: number) => { altitude: number; azimuth: number };
   setCutaway: (on: boolean) => void;
-  frame: () => void;
+  frame: (k?: number) => void;
   snapshot: () => string;
   dispose: () => void;
 };
@@ -27,12 +28,27 @@ export async function createViewer(host: HTMLElement, opts: { offscreen?: { w: n
   const lib = createLib(THREE, tex);
   const sky = createSky(st);
 
-  // Ground.
-  const groundGeo = new THREE.PlaneGeometry(600, 600).rotateX(-Math.PI / 2);
+  // Ground: a large plane with a gentle colour variation so it does not read as flat paint.
+  const groundGeo = new THREE.PlaneGeometry(600, 600, 120, 120).rotateX(-Math.PI / 2);
   const uv = groundGeo.attributes.uv as T.BufferAttribute;
   const gp = groundGeo.attributes.position as T.BufferAttribute;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, gp.getX(i), -gp.getZ(i));
-  const ground = new THREE.Mesh(groundGeo, lib.m.grass);
+  const col = new Float32Array(gp.count * 3);
+  for (let i = 0; i < uv.count; i++) {
+    const x = gp.getX(i), z = gp.getZ(i);
+    uv.setXY(i, x, -z);
+    const n = fbm(x / 600 + 0.5, z / 600 + 0.5, 20, 4, 5);
+    const m = fbm(x / 600 + 0.5, z / 600 + 0.5, 70, 3, 6);
+    const k = 0.8 + m * 0.35;
+    const dry = Math.max(0, n - 0.5) * 1.6;
+    col.set([(1 + dry * 0.35) * k, (1 - dry * 0.1) * k, (1 - dry * 0.3) * k], i * 3);
+  }
+  groundGeo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  const groundMats = {
+    grass: Object.assign(lib.m.grass.clone(), { vertexColors: true }),
+    dry: Object.assign(lib.m.dryGrass.clone(), { vertexColors: true }),
+    lawn: Object.assign(lib.m.lawn.clone(), { vertexColors: true }),
+  };
+  const ground = new THREE.Mesh(groundGeo, groundMats.grass);
   ground.receiveShadow = true;
   scene.add(ground);
 
@@ -68,13 +84,15 @@ export async function createViewer(host: HTMLElement, opts: { offscreen?: { w: n
   const pathMatFaint = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, fog: false });
   const sunPath = new THREE.Group();
   scene.add(sunPath);
-  const sunBall = new THREE.Mesh(new THREE.SphereGeometry(0.9, 20, 12), lib.m.sun);
+  const sunBall = new THREE.Mesh(new THREE.SphereGeometry(0.45, 20, 12), lib.m.sun);
   scene.add(sunBall);
 
   let house: T.Group | null = null;
   let place: ViewerPlace = { lat: 5.6, lon: -0.2, utcOffset: 0, cls: "hot-humid" };
   let R = 24;
   let camR = 16;
+  const eqDir = new THREE.Vector2(0, 1);
+  let yaw = -0.95;
   let month = 3;
   let cut = false;
 
@@ -118,12 +136,18 @@ export async function createViewer(host: HTMLElement, opts: { offscreen?: { w: n
     const built = buildHouse(ctx, h);
     house = built.group;
     scene.add(house);
-    ground.material = p.cls === "hot-dry" ? lib.m.dryGrass : p.cls === "cold" ? lib.m.lawn : lib.m.grass;
+    ground.material = p.cls === "hot-dry" ? groundMats.dry : p.cls === "cold" ? groundMats.lawn : groundMats.grass;
+    // Look at the house from its sunny (equator) side, three-quarters on.
+    const eqLocal = h.equatorSide === "S" ? 1 : -1;
+    const th = (-h.rotation * Math.PI) / 180;
+    eqDir.set(eqLocal * Math.sin(th), eqLocal * Math.cos(th));
+    // Long houses are seen more from the end so the roof profile shows; compact ones more face-on.
+    yaw = h.typology === "split" ? -0.95 : -0.5;
     R = Math.max(18, built.radius * 1.35);
-    camR = Math.max(12, built.radius * 1.3);
+    camR = Math.max(19, built.radius * 1.7);
     arrow.position.set(R * 0.62, 0, R * 0.62);
     sky.setRadius(built.radius + 6);
-    controls.target.set(0, built.height * 0.45, 0);
+    controls.target.set(0, built.height * 0.42, 0);
     applyCut();
     drawPath();
     const key = `${p.lat},${p.lon},${h.typology}`;
@@ -159,9 +183,11 @@ export async function createViewer(host: HTMLElement, opts: { offscreen?: { w: n
     return { altitude: p.altitude, azimuth: p.azimuth };
   };
 
-  function frame() {
-    const d = camR;
-    camera.position.set(d * 0.75, d * 0.55, d * 1.0);
+  function frame(k = 1) {
+    const d = camR * k;
+    const cx = eqDir.x * Math.cos(yaw) - eqDir.y * Math.sin(yaw);
+    const cz = eqDir.x * Math.sin(yaw) + eqDir.y * Math.cos(yaw);
+    camera.position.set(cx * d, 1.6 + d * 0.12, cz * d);
     controls.update();
     st.invalidate();
   }

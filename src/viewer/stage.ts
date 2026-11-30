@@ -27,7 +27,7 @@ export async function createStage(host: HTMLElement, opts: { preserveDrawingBuff
   const { OrbitControls } = await import("three/examples/jsm/controls/OrbitControls.js");
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(40, 1, 0.3, 3000);
+  const camera = new THREE.PerspectiveCamera(36, 1, 0.3, 3000);
   camera.position.set(22, 14, 24);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: !!opts.preserveDrawingBuffer });

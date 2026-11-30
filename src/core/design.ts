@@ -6,7 +6,7 @@ import { HOURS, type ClimateYear, localHourOf, monthOfHour, dayOfHour, rhAt } fr
 import { adaptiveAshrae, airSpeedAllowance, classify, heatIndex, STATIC_BAND, type ComfortClass } from "./comfort.ts";
 import { diagnose, type Diagnosis } from "./diagnose.ts";
 import { generateBaseline, generateHouse, areas } from "./generator.ts";
-import type { Brief, HouseModel } from "./house.ts";
+import { polygonArea, roofOutline, type Brief, type HouseModel } from "./house.ts";
 import { materials } from "./materials.ts";
 import { sizeTank, RUNOFF, annualYieldLitres } from "./rain.ts";
 import { analyse, chooseMoves, type Analysis, type MoveId, type MoveResult, type MoveState } from "./strategies.ts";
@@ -112,7 +112,7 @@ export function diagnoseCached(c: ClimateYear) {
 function attachTank(c: ClimateYear, d: Diagnosis, house: HouseModel, on: boolean) {
   if (!on) return null;
   const b = house.bounds;
-  const plan = (b.x1 - b.x0 + house.roof.overhang.E + house.roof.overhang.W) * (b.y1 - b.y0 + house.roof.overhang.N + house.roof.overhang.S);
+  const plan = polygonArea(roofOutline(house));
   const runoff = house.roof.form === "flat" ? RUNOFF.concrete : house.roof.covering.includes("tile") ? RUNOFF.tile : RUNOFF.metal;
   const demand = house.brief.people * 25;
   const rain = c.rainDaily.length ? c.rainDaily : [];
@@ -121,8 +121,14 @@ function attachTank(c: ClimateYear, d: Diagnosis, house: HouseModel, on: boolean
   const sizing = sizeTank(rain, plan, runoff, demand);
   const wet = house.rooms.find((r) => r.kind === "kitchen") ?? house.rooms[0];
   const low = house.roof.lowSide;
-  const y = low === "N" ? b.y0 - house.roof.overhang.N - 0.9 : b.y1 + house.roof.overhang.S + 0.9;
-  house.tank = { litres: sizing.pick.litres, x: wet.x + wet.w / 2, y };
+  if (house.roof.form === "butterfly") {
+    // The valley gutter runs along the middle and drains off the west end.
+    const r = Math.sqrt(sizing.pick.litres / 1000 / (Math.PI * 2));
+    house.tank = { litres: sizing.pick.litres, x: b.x0 - house.roof.overhang.W - r - 0.3, y: (b.y0 + b.y1) / 2 };
+  } else {
+    const y = low === "N" ? b.y0 - house.roof.overhang.N - 0.9 : b.y1 + house.roof.overhang.S + 0.9;
+    house.tank = { litres: sizing.pick.litres, x: wet.x + wet.w / 2, y };
+  }
   return { plan, runoff, demand, yearly, sizing };
 }
 

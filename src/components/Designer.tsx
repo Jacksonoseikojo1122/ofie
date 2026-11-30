@@ -25,7 +25,7 @@ type GeoResult = { name: string; country?: string; admin1?: string; latitude: nu
 
 export default function Designer() {
   const [place, setPlace] = useState<Place>(() => cityPlace("accra"));
-  const [brief, setBrief] = useState<Brief>({ beds: 3, people: 5, floods: "unsure", terrain: "suburban" });
+  const [brief, setBrief] = useState<Brief>({ beds: 3, people: 5, floods: "unsure", terrain: "suburban", style: "modern" });
   const [overrides, setOverrides] = useState<Partial<MoveState>>({});
   const [climate, setClimate] = useState<ClimateYear | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -35,9 +35,10 @@ export default function Designer() {
   const [values, setValues] = useState<Partial<Record<MoveId, MoveValue>>>({});
   const [view, setView] = useState<"3d" | "plan">("3d");
   const [month, setMonth] = useState(3);
-  const [hour, setHour] = useState(15);
+  const [hour, setHour] = useState(16.5);
   const [playing, setPlaying] = useState(false);
   const [cutaway, setCutaway] = useState(false);
+  const [big, setBig] = useState(false);
   const [sun, setSun] = useState<{ altitude: number; azimuth: number } | null>(null);
   const [showMap, setShowMap] = useState(false);
   const [query, setQuery] = useState("");
@@ -69,6 +70,8 @@ export default function Designer() {
     let dead = false;
     setLoading(true);
     setError(null);
+    setResult(null);
+    setClimate(null);
     loadClimate(place)
       .then((c) => {
         if (dead) return;
@@ -114,6 +117,14 @@ export default function Designer() {
     timer = setTimeout(step, 60);
     return () => clearTimeout(timer);
   }, [result, climate, brief]);
+
+  // Escape closes the full-screen 3D view.
+  useEffect(() => {
+    if (!big) return;
+    const f = (e: KeyboardEvent) => e.key === "Escape" && setBig(false);
+    window.addEventListener("keydown", f);
+    return () => window.removeEventListener("keydown", f);
+  }, [big]);
 
   // Play a day.
   useEffect(() => {
@@ -274,6 +285,27 @@ export default function Designer() {
                   ))}
                 </select>
               </div>
+              <fieldset>
+                <legend>Style</legend>
+                <div className="radio-row">
+                  {(
+                    [
+                      ["modern", "Modern"],
+                      ["simple", "Simple build"],
+                    ] as const
+                  ).map(([v, label]) => (
+                    <label key={v}>
+                      <input type="radio" name="style" value={v} checked={(brief.style ?? "modern") === v} onChange={() => setBrief((b) => ({ ...b, style: v }))} />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+                <p className="small muted" style={{ marginTop: 4 }}>
+                  {(brief.style ?? "modern") === "modern"
+                    ? "Contemporary forms: one sweeping roof that shades and collects rain, tall glazing where the eaves protect it, perforated sun screens where they do not."
+                    : "Plain and cheap to build: block walls, a sheet roof on timber, ordinary windows. The same climate moves apply."}
+                </p>
+              </fieldset>
               <fieldset>
                 <legend>Does water stand on the plot in the rainy season?</legend>
                 <div className="radio-row">
@@ -436,10 +468,22 @@ export default function Designer() {
                     {cutaway ? "Show roof" : "Look inside"}
                   </button>
                 )}
+                {view === "3d" && (
+                  <button type="button" className="btn small" onClick={() => setBig(true)}>
+                    Full screen
+                  </button>
+                )}
               </div>
               {h && viewerPlace && view === "3d" && (
                 <>
+                  <div className={big ? "viewer-big" : undefined}>
+                    {big && (
+                      <button type="button" className="btn small viewer-close" onClick={() => setBig(false)} autoFocus>
+                        Close full screen
+                      </button>
+                    )}
                   <Viewer3D house={h} place={viewerPlace} month={month} hour={hour} cutaway={cutaway} onSun={setSun} label={`3D view of the house for ${place.name}, sun at ${hourText(hour)} in ${MONTHS[month - 1]}`} />
+                  </div>
                   <div className="timebar">
                     <label htmlFor="month" className="sr-only">
                       Month
