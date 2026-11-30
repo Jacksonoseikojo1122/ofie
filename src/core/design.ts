@@ -124,9 +124,16 @@ function attachTank(c: ClimateYear, d: Diagnosis, house: HouseModel, on: boolean
   const sizing = sizeTank(rain, plan, runoff, demand);
   // Put the tank just outside the lowest point of the roof edge, where the water collects.
   const edge = sh.closed ? sh.rows[0] : [...sh.rows[0], ...sh.rows[sh.rows.length - 1]];
-  let low = edge[0];
-  for (const p of edge) if (p[2] < low[2] - 0.05 || (Math.abs(p[2] - low[2]) < 0.05 && p[0] < low[0])) low = p;
   const ctr = centroid(sh.outline);
+  // Keep the tank away from the open side of a courtyard.
+  const court = house.rooms.find((r) => r.kind === "court");
+  const cd = court ? centroid(court.poly) : null;
+  // ...and off the sunny front of the house.
+  const eq = [Math.sin((house.eqAz * Math.PI) / 180), -Math.cos((house.eqAz * Math.PI) / 180)];
+  const ok = (p: number[]) => (!cd || (p[0] - ctr[0]) * (cd[0] - ctr[0]) + (p[1] - ctr[1]) * (cd[1] - ctr[1]) < 0) && (p[0] - ctr[0]) * eq[0] + (p[1] - ctr[1]) * eq[1] < 0.5;
+  const pool = edge.filter(ok).length ? edge.filter(ok) : edge;
+  let low = pool[0];
+  for (const p of pool) if (p[2] < low[2] - 0.05 || (Math.abs(p[2] - low[2]) < 0.05 && p[0] < low[0])) low = p;
   const dir: Pt = [low[0] - ctr[0], low[1] - ctr[1]];
   const l = Math.hypot(dir[0], dir[1]) || 1;
   const r = Math.sqrt(sizing.pick.litres / 1000 / (Math.PI * 2));

@@ -273,3 +273,16 @@ describe("generated houses for the demo cities", () => {
     });
   }
 });
+
+describe("layout search candidates", () => {
+  it("always has at least one plan form, for every style, climate and move setting", async () => {
+    const { candidates } = await import("../src/core/plan.ts");
+    for (const style of ["futuristic", "contemporary", "simple"] as const)
+      for (const cls of ["hot-humid", "hot-dry", "mild", "cold"] as const)
+        for (const beds of [1, 2, 3] as const)
+          for (let b = 0; b < 16; b++) {
+            const inp = { style, cls, beds, eqAz: b & 8 ? 0 : 180, windAz: 200, westShade: !!(b & 1), crossVent: !!(b & 2), courtyard: !!(b & 4) && beds >= 2, compactWarm: cls === "cold", axisEW: b % 3 !== 0, heavyRain: b === 3 };
+            expect(candidates(inp).length, JSON.stringify(inp)).toBeGreaterThan(0);
+          }
+  });
+});

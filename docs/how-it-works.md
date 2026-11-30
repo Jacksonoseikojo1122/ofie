@@ -60,34 +60,28 @@ Code: `src/core/diagnose.ts`.
 
 **Floors.** In v0.1 the floor is raised only for floods, and then on a solid plinth. Earlier drafts raised hot-humid houses on piers, as the Mahoney Tables and much tropical guidance suggest, but the model found that contact with the ground (which stays near the annual mean temperature) helped comfort in every demo city. Whether the model is right about this, given termites, damp and how ground temperature really behaves under a house, is a question for the architect reviews planned for v0.2.
 
-## 5. The house (guide)
+## 5. The house and the layout search (guide)
 
-`src/core/generator.ts` builds a `HouseModel` (`src/core/house.ts`): rooms as rectangles on a 0.6 m grid, walls and openings derived from them, constructions, roof, floor, tank. Everything downstream reads only this.
+**Plan model.** Every plan is one or more bands of rooms laid along a spine: a straight line, a bent line (L, U), a circular arc, an S-curve (two opposite arcs), a crescent or a closed oval (`src/core/geom.ts`, `src/core/plan.ts`). A room is a span along the spine between two offsets across it. Rooms that touch share exactly the same edges, so walls are found from the rooms: a shared edge is an inside wall, any other edge is an outside wall, facing either open air or an outdoor room. Curved walls are runs of short straight edges (about 0.4 m), so they can be built from ordinary blocks, and the thermal model sees each edge's own compass direction.
 
-Layouts (v0.1 uses fixed, hand-checked arrangements of rooms, sized from the brief, rather than the slicing-tree search in design.md):
+**Plan forms by style and climate:**
 
-- **Two blocks with a breezeway** (hot-humid): a living block and a sleeping block, both one room deep so every room has windows on two opposite walls, with verandas on the equator side and a covered breezeway between. Store, bathroom and kitchen at the west end as a buffer.
-- **Rooms around a courtyard** (hot-dry): bedrooms on the pole side, living and kitchen on the equator side, bathroom and store on the west, a shaded gallery along the courtyard, flat insulated roof, concrete sunshades over windows.
-- **Compact single storey** (mild): bedrooms off a short hall, living and kitchen on the equator side.
-- **Compact two storeys** (cold, 3 bedrooms): living and kitchen below, bedrooms above, a central stair.
-
-Southern-hemisphere houses are mirrored so the equator side faces north. Switching off "long walls face north and south" turns the house a quarter turn.
-
-Windows: a window-to-floor ratio per climate (13-20 %), shared over a room's outside walls by orientation weights (smaller to the west when the west is shaded, larger to the equator side when sun-side windows are on), split into units no wider than 2.4 m, sill 0.6 m (body height) where cross-ventilation matters. Doors go to a hall, veranda or breezeway first.
-
-### Styles
-
-The same moves can be built two ways. The style changes geometry and materials, and the model sees those changes:
-
-| | Modern (default) | Simple build |
+| | Futuristic | Contemporary and simple |
 |---|---|---|
-| Roof | Hot-humid: a curved shell (wave) rising to the equator side, or a butterfly roof with a valley gutter where rain is heavy. Mild: a thin single-pitch plate with a glazed clerestory. Hot-dry: a flat insulated plate projecting 0.6 m. Cold: a sharp gable in dark standing-seam metal with minimal eaves. Rounded plan corners on the shells. | Hipped or single-pitch sheet roof; gable tiles in cold places; flat slab with parapet for courtyards. |
-| Windows | Near floor-to-ceiling where a veranda, courtyard or deep eave shades them (more glass on shaded walls, 18-30 % of floor area); narrow slots, at most 0.6 m wide, on screened east and west walls; glazed doors from bedrooms to verandas; big south glazing in cold climates. | Ordinary windows, 13-20 % of floor area. |
-| Sun screens | Perforated panels 0.4 m in front of the west (and in hot places east, and in hot-dry places the equator-side) walls. The model cuts direct sun on those walls and windows by 50 %. | Trees on the west only. |
-| Floor | Floating plinth; for floods, a slab on slim columns (pilotis), which loses ground contact in the model. | Solid plinth. |
-| Landscape | Terrace (mild), courtyard reflecting pool (hot-dry, not modelled), timber-clad tank, stepping stones, planting. | Paving and a few shrubs. |
+| Hot-humid (cross-ventilation) | Curved arc or S-curve, one room deep, veranda on the sunny side, turned towards the hot-season breeze; with heavy monsoon rain, twin curved wings either side of a covered breezeway under a roof that drains to the middle | Straight bar or L, one room deep, with a breezeway |
+| Hot-dry (courtyard) | Crescent around a shaded courtyard, its closed back to the hot wind | U around a courtyard |
+| Mild | Oval ring around a hall, or a gentle arc opening to the sun | Compact double-loaded plan with a terrace, or L |
+| Cold (compact) | Two-storey pebble (the most compact smooth shape) | Two-storey box |
 
-The modern style's extra glass has a cost the app shows rather than hides: in the demo, Oslo's modern house needs about 30 % more heating than the simple one (still about half of the typical older house), and Dhaka's pilotis cost a few comfortable hours against a solid plinth.
+Within a form, rooms follow fixed rules: stores and wet rooms at the west end when the west is shaded, living room centred on the sun side, bedrooms off a veranda, gallery, hall or central stair. Southern-hemisphere plans are mirrored.
+
+**The search** (`searchPlans` in `src/core/design.ts`): build every candidate form the moves allow, in several bends and turns (up to about 20), run each through the hourly model, score it (comfortable hours, or heating in cold places, with a small penalty for drifting from the target floor area), and keep the best three, preferring different forms. The UI shows them as "Layouts the search found" and you can switch between them. The move checks and move values keep the chosen form unless the move changes the form itself (cross-ventilation, courtyard, compact, orientation, west shading).
+
+**Eaves by direction.** Ofie computes the overhang each compass direction needs (every 15 degrees) from the sun path and keeps it in a table. Curved roofs use it point by point, so the edge of a shell deepens where it faces the sun in the warm hours and thins where it does not. Where a veranda already shades a side, the eave there is reduced by the veranda depth.
+
+**Roof shells** (`src/core/shell.ts`): one grid laid along the spine and across it. Profiles: a scoop rising towards the hot-season wind (hot-humid) or the sun (mild), a valley draining to the middle (heavy rain), a crest rising towards the hot wind (hot-dry), a dome (cold). Futuristic shells curve and their corners sweep down to the ground at the ends; contemporary and simple roofs use straight pitches. The same grid gives the 3D roof, the dashed roof outline on the plan, the roof area in the materials list and the rain catchment.
+
+**Screens.** In futuristic and contemporary styles, outside walls that get a lot of warm-hour sun get a perforated screen 0.4 m in front. Its openness (30-70 %) follows that wall's own sun, and the model cuts direct sun on that wall by the closed share. Cool-dominated climates get none.
 
 ## 6. Comfort estimate (estimate)
 

@@ -25,7 +25,7 @@ export default function About() {
         </p>
         <h2>4. The house</h2>
         <p>
-          Version 0.1 has four layouts on a 0.6 m grid: two blocks with a breezeway (hot and humid), rooms around a courtyard (hot and dry), a compact single storey (mild) and a compact two-storey box (cold). The moves set the orientation, window sizes and positions, eaves and verandas (sized from the sun path so windows stay shaded in most warm hours), ceiling height, walls, roof, floor level and rain tank.
+          Plans are laid along a spine that can be straight, bent, curved, S-shaped, wrapped round a courtyard or oval. Ofie builds every plan form the climate and the moves allow, runs each one through the comfort model and offers the best three. In the futuristic style the forms are curved: an S-curve turned to the breeze, a crescent with its back to the hot wind, an oval ring, twin wings over a breezeway, a compact pebble for the cold. Roof shells take their eave depth, direction by direction, from the sun path; perforated screens get denser where a wall gets more sun.
         </p>
         <h2>5. Comfort estimate</h2>
         <p>

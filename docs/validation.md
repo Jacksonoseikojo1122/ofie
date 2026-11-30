@@ -2,7 +2,7 @@
 
 Short version: the building blocks are tested against published reference values and hand calculations. The whole-house comfort estimates have **not** yet been compared with EnergyPlus or with a measured house. Until they are, the app labels every comfort and energy figure as an estimate and tells people to read comfort hours as plus or minus about 10 points.
 
-## Checked (automated, `npm test`, 61 tests)
+## Checked (automated, `npm test`, 69 tests)
 
 | Part | Checked against | Result |
 |---|---|---|
@@ -26,7 +26,9 @@ Short version: the building blocks are tested against published reference values
 | Rain tank | Hand-worked four-day yield-after-spillage case; bigger tanks never less reliable | exact |
 | Generator | For all five demo cities: no overlapping rooms, every room has a door, every habitable room has a window, area within 75-120 m², expected layout per climate | pass |
 | Design vs typical house | For all five cities the design is at least as comfortable (or uses less heating) | pass |
-| Styles | Modern and simple styles share the layout; modern gives the expected roof forms, screens, pilotis, pool and terrace | pass |
+| Layout search | The five demo cities get five different plan forms (S-curve or arc, crescent, oval ring, twin wings or arc, pebble); alternatives are ranked best first; every style, climate and move setting has at least one candidate | pass |
+| Plan, walls and roof agree | Every outside wall lies on its room's boundary; outside plus inside wall lengths add up to the room perimeters (within 0.5 m, from tiny slivers at curve joints); openings fit their walls; the roof shell covers every roofed room | pass |
+| Styles | Futuristic, contemporary and simple share the same moves; futuristic has curved walls, a shell roof and screens; simple has no screens | pass |
 
 ## Checked (indicative): BESTEST-style free-float cases
 
@@ -64,6 +66,8 @@ One change was made after the first run: the ISO 13790 angle factor F_w = 0.9 fo
 ## Known model limitations
 
 - One thermal zone for the whole house. Bedrooms and living rooms are not separated.
+- Curved walls are faceted into ~0.4 m edges; window and wall solar gains use each edge's direction, grouped in 5 degree bins.
+- The wind model treats openings facing within about 75 degrees of the wind as inlets and those facing away as outlets; on curved plans this is a rough reading of AM10.
 - Air movement from fans and from cross-ventilation overlap, so the value of cross-ventilation is understated where fans are assumed.
 - Ground temperature is the constant annual mean.
 - Overhang shading ignores the ends of overhangs and side fins; trees on the west are a fixed 60 % cut in direct sun on west walls and windows.

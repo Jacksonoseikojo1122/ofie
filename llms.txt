@@ -1,6 +1,6 @@
 # Ofie
 
-> Ofie (Twi for "home") is a free, open-source, browser-based house designer. Given a place, it fetches real climate data, picks passive design strategies with plain reasons and sources, generates a small house (layout, orientation, windows, eaves, walls, roof, floor height, rain tank), shows it in 3D with the real sun, and estimates comfort hours without air-conditioning. Comfort and energy figures are estimates from a simple model (ISO 13790 5R1C plus a roof node, CIBSE AM10 ventilation, ASHRAE 55 adaptive comfort), not yet validated against EnergyPlus. It does not check structure or building codes. Next.js 15 + TypeScript + three.js; MIT licence.
+> Ofie (Twi for "home") is a free, open-source, browser-based house designer. Given a place, it fetches real climate data, picks passive design strategies with plain reasons and sources, searches plan forms (straight, curved, crescent, oval, pebble) and generates a small house (layout, orientation, windows, sun-sized eaves, screens, walls, shell roof, floor height, rain tank) in futuristic, contemporary or simple style, shows it in 3D with the real sun, and estimates comfort hours without air-conditioning. Comfort and energy figures are estimates from a simple model (ISO 13790 5R1C plus a roof node, CIBSE AM10 ventilation, ASHRAE 55 adaptive comfort), not yet validated against EnergyPlus. It does not check structure or building codes. Next.js 15 + TypeScript + three.js; MIT licence.
 
 ## Docs
 - [README](README.md): what it does, project layout
@@ -12,7 +12,8 @@
 ## Code
 - [src/core/design.ts](src/core/design.ts): pipeline entry, designFor(climate, brief, overrides)
 - [src/core/strategies.ts](src/core/strategies.ts): the 14 design moves (rules, reasons, sources)
-- [src/core/generator.ts](src/core/generator.ts): layouts and HouseModel
+- [src/core/plan.ts](src/core/plan.ts): plan forms and layout-search candidates
+- [src/core/generator.ts](src/core/generator.ts): openings, eaves, screens, constructions
 - [src/core/thermal.ts](src/core/thermal.ts): hourly thermal model
 - [src/core/house.ts](src/core/house.ts): HouseModel type
 - [src/app/api/climate/route.ts](src/app/api/climate/route.ts): GET /api/climate?lat&lon, cached per 0.1 degree cell

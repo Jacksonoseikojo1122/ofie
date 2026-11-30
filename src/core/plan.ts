@@ -419,6 +419,7 @@ export function candidates(inp: PlanInput): Candidate[] {
   const out: Candidate[] = [];
   // Turns allowed by the orientation move: near east-west, or a quarter turn.
   const turns = inp.axisEW ? [-20, 0, 20] : [90];
+  const mid = inp.axisEW ? [0] : [90];
   // Stores and wet rooms at the west end when the west is shaded; mirror x otherwise.
   const push = (f: { sp: Spine; rooms: Room[]; t0: number; t1: number; r0: number; r1: number; label: string; radius?: number; closed?: boolean }, family: string, variant: string, turn: number, why: string, levels: 1 | 2 = 1, mirrorX = false) => {
     const mx = mirrorX || (!inp.westShade && family !== "ring" && family !== "pebble" && family !== "box2");
@@ -431,8 +432,8 @@ export function candidates(inp: PlanInput): Candidate[] {
 
   if (inp.compactWarm) {
     if (fut && inp.beds === 3) for (const t of inp.axisEW ? [0, 15] : [90]) push(ring(p, 2, eqSouth), "pebble", "2", t, "Cold climate: the smoothest, most compact shape loses the least heat for its floor area, and the living room faces the sun.", 2);
-    else if (inp.beds === 3) for (const t of turns.slice(1, 2)) push(box2(), "box2", "", t, "Cold climate: a compact two-storey box has little outside wall per room.", 2);
-    else for (const t of turns.slice(1, 2)) push(doubleBar(p, false), "double", "", t, "Cold climate: a compact double-loaded plan keeps outside walls short.");
+    else if (inp.beds === 3) for (const t of mid) push(box2(), "box2", "", t, "Cold climate: a compact two-storey box has little outside wall per room.", 2);
+    else for (const t of mid) push(doubleBar(p, false), "double", "", t, "Cold climate: a compact double-loaded plan keeps outside walls short.");
     return out;
   }
   if (inp.courtyard) {
@@ -462,7 +463,7 @@ export function candidates(inp: PlanInput): Candidate[] {
       for (const bend of [0.8, 1.2]) for (const t of inp.axisEW ? [0, Math.round(windTurn / 5) * 5] : [90]) push(sCurve(p, bend), "scurve", String(bend), t, `Humid heat: an S-curve keeps every room one deep, opens the living wing and the sleeping wing to the breeze from different angles, and the breezeway between them channels air.`);
     } else {
       for (const t of turns) push(bar(p, true), "bar", "", t, "Humid heat: one room deep with a veranda, so the breeze crosses every room.");
-      for (const t of turns.slice(1, 2)) push(lShape(p), "L", "", t, "Humid heat: one room deep, bent around a shaded garden.");
+      for (const t of mid) push(lShape(p), "L", "", t, "Humid heat: one room deep, bent around a shaded garden.");
     }
     return out;
   }
@@ -471,8 +472,8 @@ export function candidates(inp: PlanInput): Candidate[] {
     push(ring(p, 1, eqSouth), "ring", "1", inp.axisEW ? 0 : 90, "Mild climate with cool nights: a compact oval keeps the day's warmth; the living room is centred on the sun side.");
     for (const bend of [1.2, 1.8]) push(arc(p, bend, true, false), "arc", `${bend}`, inp.axisEW ? 0 : 90, "Mild climate: a gentle arc opens its veranda and terrace to the winter sun.");
   } else {
-    for (const t of turns.slice(1, 2)) push(doubleBar(p, inp.style !== "simple"), "double", "", t, "Mild climate: a compact double-loaded plan with a sunny terrace.");
-    for (const t of turns.slice(1, 2)) push(lShape(p), "L", "", t, "Mild climate: an L around a sunny garden.");
+    for (const t of mid) push(doubleBar(p, inp.style !== "simple"), "double", "", t, "Mild climate: a compact double-loaded plan with a sunny terrace.");
+    for (const t of mid) push(lShape(p), "L", "", t, "Mild climate: an L around a sunny garden.");
   }
   void azimuthOf;
   void angDiff;

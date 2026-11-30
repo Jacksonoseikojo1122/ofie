@@ -139,8 +139,17 @@ export async function createViewer(host: HTMLElement, opts: { offscreen?: { w: n
     ground.material = p.cls === "hot-dry" ? groundMats.dry : p.cls === "cold" ? groundMats.lawn : groundMats.grass;
     // Look at the house from its sunny (equator) side, three-quarters on.
     eqDir.set(Math.sin((h.eqAz * Math.PI) / 180), -Math.cos((h.eqAz * Math.PI) / 180));
+    // A courtyard house is best seen looking into its open side.
+    const court = h.rooms.find((r) => r.kind === "court");
+    if (court) {
+      const all = h.rooms.flatMap((r) => r.poly);
+      const hc = [all.reduce((s2, p2) => s2 + p2[0], 0) / all.length, all.reduce((s2, p2) => s2 + p2[1], 0) / all.length];
+      const cc = [court.poly.reduce((s2, p2) => s2 + p2[0], 0) / court.poly.length, court.poly.reduce((s2, p2) => s2 + p2[1], 0) / court.poly.length];
+      const d2 = Math.hypot(cc[0] - hc[0], cc[1] - hc[1]);
+      if (d2 > 0.3) eqDir.set((cc[0] - hc[0]) / d2, (cc[1] - hc[1]) / d2);
+    }
     // Long houses are seen more from the end so the roof profile shows; compact ones more face-on.
-    yaw = ["arc", "scurve", "twin", "bar", "L"].includes(h.form.family) ? -0.85 : -0.5;
+    yaw = ["arc", "scurve", "twin", "bar", "L"].includes(h.form.family) ? -0.85 : h.form.closed ? -0.15 : -0.5;
     R = Math.max(18, built.radius * 1.35);
     camR = Math.max(19, built.radius * 1.7);
     arrow.position.set(R * 0.62, 0, R * 0.62);

@@ -367,7 +367,15 @@ export function buildHouse(ctx: BuildCtx, h: HouseModel) {
   veg.name = "veg";
   const bbAll = boundsOfPts(sh.outline);
   const places = (pts: Pt[], s = 1): Place[] => pts.map((p, i) => ({ x: P(p)[0], y: 0, z: P(p)[1], ry: i * 1.7, s }));
-  const eqDir: Pt = [Math.sin((h.eqAz * Math.PI) / 180), -Math.cos((h.eqAz * Math.PI) / 180)];
+  let eqDir: Pt = [Math.sin((h.eqAz * Math.PI) / 180), -Math.cos((h.eqAz * Math.PI) / 180)];
+  const courtRoom = h.rooms.find((r) => r.kind === "court");
+  if (courtRoom) {
+    const allP = h.rooms.filter((r) => !isOutdoor(r)).flatMap((r) => r.poly);
+    const hc: Pt = [allP.reduce((s2, q) => s2 + q[0], 0) / allP.length, allP.reduce((s2, q) => s2 + q[1], 0) / allP.length];
+    const cc = centroid(courtRoom.poly);
+    const dd = dist(hc, cc);
+    if (dd > 0.3) eqDir = [(cc[0] - hc[0]) / dd, (cc[1] - hc[1]) / dd];
+  }
   const mid: Pt = [(bbAll.x0 + bbAll.x1) / 2, (bbAll.y0 + bbAll.y1) / 2];
   const ext = Math.max(bbAll.x1 - bbAll.x0, bbAll.y1 - bbAll.y0) / 2;
   const behind: Pt = [mid[0] - eqDir[0] * (ext + 4), mid[1] - eqDir[1] * (ext + 4)];

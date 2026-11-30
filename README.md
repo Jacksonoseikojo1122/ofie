@@ -2,7 +2,7 @@
 
 *Ofie* is Twi for "home". It is a free, open-source house designer that runs in the browser. You pick a place, and Ofie designs a small house for that place's climate: which way it faces, where the rooms go, how big the windows are, how deep the eaves are, what the walls and roof are made of, how high the floor sits and how big the rain tank should be. Every choice comes with a plain reason and a source, and you can switch any choice off to see what it was worth.
 
-![The same family house designed for Accra, Delhi, Nairobi, Dhaka and Oslo](docs/screenshots/compare-modern.jpg)
+![The same family house designed for Accra, Delhi, Nairobi, Dhaka and Oslo](docs/screenshots/compare-futuristic.jpg)
 
 This is version 0.1. It works, it is tested, and its comfort numbers are **estimates** from a simple model that has not yet been checked against EnergyPlus. See [docs/validation.md](docs/validation.md).
 
@@ -11,8 +11,8 @@ This is version 0.1. It works, it is tested, and its comfort numbers are **estim
 1. **Climate.** Ten years (2015-2024) of hourly ERA5 data from Open-Meteo for a 0.1° grid cell, turned into one typical year (TMY3 method). NASA POWER and PVGIS are fallbacks.
 2. **Diagnosis.** Köppen-Geiger class, monthly summary, day-night swing, degree-days, wind roses, sun path (NOAA), Givoni bioclimatic chart, Mahoney Tables.
 3. **Design moves.** Fourteen rules (orientation, sun-sized overhangs, west shading, cross-ventilation, light-and-open, heavy walls, night cooling, insulated or reflective roof, courtyard, compact and insulated, sun-side windows, ceiling fans, rain roof, flood floor), each with a reason, a source and a switch. A short simulation check can overrule a rule, and the card says when it did.
-4. **House.** Four layouts on a 0.6 m grid: two blocks with a breezeway, rooms around a courtyard, compact single storey, compact two storeys. Three house types: 3 bedrooms (about 90 m²), 2 bedrooms, 1 bedroom.
-5. **Two styles.** *Modern* (default): one sweeping roof shell (curved wave, butterfly or thin plate) that is also the shade and the rain collector, timber soffits, slim columns, tall tinted glazing where the eaves shade it and narrow slots where they do not, perforated sun screens on exposed facades, a floating plinth or pilotis, terrazzo, a courtyard pool in hot-dry places. *Simple build*: block walls, a sheet roof on timber, ordinary windows, for low budgets. The climate moves drive both; the comfort estimate is computed for the style you pick, so the extra glass of the modern style is not free.
+4. **Layout search.** Every plan form the climate and moves allow is built and run through the comfort model, and the best three are offered. Plans are polygons laid along a spine, so they can be straight, bent, curved, S-shaped, wrapped round a courtyard or oval. Each demo city gets a different form: an S-curve turned to the breeze in Accra, a crescent wrapped round a courtyard in Delhi, an oval ring in Nairobi, twin curved wings over a central breezeway on pilotis in Dhaka, and a two-storey pebble in Oslo.
+5. **Three styles.** *Futuristic* (default): fluid shell roofs whose eaves deepen where the sun analysis needs shade and whose corners sweep down to the ground, curved walls with faceted glazing, perforated screens whose density follows each wall's sun. *Contemporary*: straight bars, L and U plans, thin roof planes, tall glazing, screens. *Simple build*: block walls, a sheet roof on timber, ordinary windows, for low budgets. The climate moves drive all three, and the comfort estimate is computed for the style you pick.
 6. **3D and plan.** three.js view with real shadows for any month and hour, the month's sun path, and a cut-away. A dimensioned SVG plan that also prints.
 7. **Comfort estimate.** Hourly ISO 13790 (5R1C) model with a roof node, CIBSE AM10 natural ventilation, ASHRAE 55 adaptive comfort with air-speed allowance. Compared with a typical local house of the same size.
 8. **Rain, materials, export.** Daily tank model on ten years of rain, a rough materials take-off, a printable A4 sheet, SVG and JSON downloads, share by link.
@@ -42,13 +42,16 @@ src/core/        Science core: pure TypeScript, no DOM, no three.js. Runs in the
   diagnose.ts      monthly summary, Köppen, Givoni, Mahoney, wind rose
   strategies.ts    the design moves (rules, reasons, sources)
   irradiance.ts    sun on walls and roofs, overhang sizing
-  generator.ts     layouts, openings, constructions, baseline house
-  house.ts         the HouseModel type and wall geometry
+  geom.ts          spines, bands and polygons
+  plan.ts          plan forms and the candidate set for the layout search
+  shell.ts         roof surfaces (shared by 3D, plan, materials, rain)
+  generator.ts     openings, eaves, screens, constructions, baseline house
+  house.ts         the HouseModel type and wall finding
   thermal.ts       5R1C hourly model with roof node
   ventilation.ts   CIBSE AM10 opening equations
   rain.ts          yield-after-spillage tank model
   materials.ts     rough take-off
-  design.ts        the whole pipeline, simulation check, move values
+  design.ts        the whole pipeline, layout search, simulation check, move values
 src/viewer/      three.js scene (lazy-loaded)
 src/components/  React UI
 src/app/         Next.js pages and the /api/climate route
@@ -71,7 +74,7 @@ Cut to keep v0.1 small and honest, roughly in the order design.md suggested:
 
 - **2050 climate toggle** (Open-Meteo CMIP6, morphing method). First thing cut.
 - **EnergyPlus comparison** and the public accuracy page. EnergyPlus is not installed here; see docs/validation.md.
-- **Layout search.** v0.1 uses four fixed, hand-checked layouts sized from the brief, not the slicing-tree solver with scoring and "three designs to choose from". No L-shape; plot size and setbacks are not inputs.
+- **Plot input.** The layout search does not yet take plot size, shape or setbacks; plans are not checked against a site. Room arrangement within each form follows fixed adjacency rules rather than a free search.
 - **Editing** walls and windows by hand (v0.1 edits by switching moves only).
 - **Multi-zone model** (bedrooms and living separately), SET/PMV humidity comfort, Perez sky model.
 - **Web Worker** for the simulation (it runs on the main thread in short steps; fine on a laptop, slower on a cheap phone).
