@@ -19,8 +19,9 @@ for (const id of ids.length ? ids : CITIES.map((c) => c.id)) {
   console.log("mahoney", JSON.stringify(d.mahoney.totals), d.mahoney.recommendations.map((x) => x.id).join(","));
   console.log("moves on:", Object.entries(r.state).filter(([, v]) => v).map(([k]) => k).join(", "));
   const h = r.design.house;
-  console.log(`typology ${h.typology} rot ${h.rotation} ceiling ${h.ceilingHeight} roof ${h.roof.form} ${h.roof.pitch}deg overhang ${JSON.stringify(h.roof.overhang)} floor ${h.floor.type} ${h.floor.height} wall ${h.wall.id} glazing ${h.glazing.id} fans ${h.fans} tank ${h.tank?.litres}`);
-  console.log(`area enclosed ${r.design.areas.enclosed.toFixed(1)} outdoor ${r.design.areas.outdoor.toFixed(1)} gross ${r.design.areas.gross.toFixed(1)}; openings ${h.openings.length}; rooms ${h.rooms.map((x) => x.name + "(" + (x.w * x.d).toFixed(1) + ")").join(" ")}`);
+  console.log(`form ${h.form.family} turn ${h.form.turn} (${h.form.label}) ceiling ${h.ceilingHeight} roof ${h.roof.form}/${h.roof.profile} ${h.roof.pitch}deg floor ${h.floor.type} ${h.floor.height} wall ${h.wall.id} glazing ${h.glazing.id} fans ${h.fans} tank ${h.tank?.litres} screens ${h.screens.length}`);
+  console.log("alternatives:", r.alternatives.map((x) => `${x.family} ${(x.comfortable * 100).toFixed(1)}% ${x.score.toFixed(1)}`).join(" | "));
+  console.log(`area enclosed ${r.design.areas.enclosed.toFixed(1)} outdoor ${r.design.areas.outdoor.toFixed(1)} gross ${r.design.areas.gross.toFixed(1)}; openings ${h.openings.length}; rooms ${h.rooms.map((x) => x.name + "(" + x.area.toFixed(1) + ")").join(" ")}`);
   for (const [n, v] of [["design", r.design], ["baseline", r.baseline]] as const) {
     const cm = v.comfort;
     console.log(`${n}: comfortable ${(cm.comfortable * 100).toFixed(1)}%  cool ${((cm.hours.cool + cm.hours.cold) / 87.6).toFixed(1)}% warm ${((cm.hours.warm + cm.hours.hot) / 87.6).toFixed(1)}%  peak ${cm.peakOp.toFixed(1)} min ${cm.minOp.toFixed(1)} heatStress ${cm.heatStress} outside ${cm.outsideModel}  heat ${v.energy.heatingKWh.toFixed(0)} kWh  AC ${v.energy.acKWh.toFixed(0)} kWh  roofPeak ${Math.max(...v.sim.tRoof).toFixed(1)}`);

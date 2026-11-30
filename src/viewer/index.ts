@@ -138,11 +138,9 @@ export async function createViewer(host: HTMLElement, opts: { offscreen?: { w: n
     scene.add(house);
     ground.material = p.cls === "hot-dry" ? groundMats.dry : p.cls === "cold" ? groundMats.lawn : groundMats.grass;
     // Look at the house from its sunny (equator) side, three-quarters on.
-    const eqLocal = h.equatorSide === "S" ? 1 : -1;
-    const th = (-h.rotation * Math.PI) / 180;
-    eqDir.set(eqLocal * Math.sin(th), eqLocal * Math.cos(th));
+    eqDir.set(Math.sin((h.eqAz * Math.PI) / 180), -Math.cos((h.eqAz * Math.PI) / 180));
     // Long houses are seen more from the end so the roof profile shows; compact ones more face-on.
-    yaw = h.typology === "split" ? -0.95 : -0.5;
+    yaw = ["arc", "scurve", "twin", "bar", "L"].includes(h.form.family) ? -0.85 : -0.5;
     R = Math.max(18, built.radius * 1.35);
     camR = Math.max(19, built.radius * 1.7);
     arrow.position.set(R * 0.62, 0, R * 0.62);
@@ -150,7 +148,7 @@ export async function createViewer(host: HTMLElement, opts: { offscreen?: { w: n
     controls.target.set(0, built.height * 0.42, 0);
     applyCut();
     drawPath();
-    const key = `${p.lat},${p.lon},${h.typology}`;
+    const key = `${p.lat},${p.lon},${h.form.family},${h.form.turn}`;
     if (key !== framedFor) {
       framedFor = key;
       frame();

@@ -80,6 +80,9 @@ export function createLib(THREE: Three, tex: Textures) {
     water: new THREE.MeshPhysicalMaterial({ color: 0x3f97a8, roughness: 0.05, transparent: true, opacity: 0.82, normalMap: tex.scaled("waterN", 3), normalScale: new THREE.Vector2(0.6, 0.6), envMapIntensity: 1.4 }),
     screen: std({ map: tex.scaled("voronoi", 1.6), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5, color: 0xf3f0ea }),
     screenWarm: std({ map: tex.scaled("voronoi", 1.2), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.7, color: 0xd9a882 }),
+    // Denser perforation (smaller cells) where a wall gets more sun.
+    screenDense: std({ map: tex.scaled("voronoi", 0.7), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5, color: 0xf1eee8 }),
+    screenOpen: std({ map: tex.scaled("voronoi", 2.6), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5, color: 0xf3f0ea }),
     seamDark: tx("seam", 1, { color: 0x6c7074, metalness: 0.5, roughness: 0.45, side: THREE.DoubleSide }),
     column: std({ color: 0xf1f1ee, roughness: 0.35, metalness: 0.1 }),
     gravel: tx("sand", 2, { color: 0xcfc6b8, roughness: 1 }, 0.8),

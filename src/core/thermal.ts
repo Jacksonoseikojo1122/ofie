@@ -22,7 +22,9 @@
 // has not been checked.
 
 import { HOURS, type ClimateYear, localHourOf, dayOfHour, mean } from "./climate.ts";
-import { type HouseModel, sideAzimuth, isOutdoor, floorArea, eavesAbove, roofRise, OPP } from "./house.ts";
+import { type HouseModel, isOutdoor, floorArea, eaveAt, UNROOFED } from "./house.ts";
+import { type Pt, dist, outward, azimuthOf } from "./geom.ts";
+import { shellOf } from "./shell.ts";
 import { sunTable, facadeIrradiance, overhangShade } from "./irradiance.ts";
 import { buildingWindFlow, siteWind, stackFlow, combine, indoorAirSpeed, effectiveArea, singleOpeningStack } from "./ventilation.ts";
 import { dailyMeans, runningMean } from "./comfort.ts";
@@ -86,81 +88,83 @@ export type SimModel = {
   skyLoss?: boolean;
 };
 
-/** Turn a HouseModel into the numbers the network needs. */
+/** Turn a HouseModel into the numbers the network needs. Curved walls are
+ *  split into their straight edges, each with its own compass direction;
+ *  edges and windows are then grouped in 5 degree bins to keep the hourly
+ *  loop fast. */
 export function simModel(h: HouseModel): SimModel {
   const Af = floorArea(h.rooms);
   const levels = h.levels;
   const volume = Af * h.ceilingHeight;
   const roomById = new Map(h.rooms.map((r) => [r.id, r]));
-  const walls: WallGroup[] = [];
-  const windows: WindowGroup[] = [];
   const topLevel = levels - 1;
+  const wallBins = new Map<string, WallGroup>();
+  const winBins = new Map<string, WindowGroup>();
+  const screenOf = new Map(h.screens.map((x) => [x.wall, 1 - x.openness]));
+  const shell = shellOf(h);
   for (const w of h.walls) {
-    const az = sideAzimuth(w.side, h.rotation);
-    const len = w.a1 - w.a0;
-    const gross = len * h.ceilingHeight;
-    let opArea = gross;
     const facing = w.facesRoom ? roomById.get(w.facesRoom) : null;
-    // Depth of shade in front of this wall.
-    let P = 0;
-    let e = 0;
-    if (facing && facing.kind === "terrace") {
-      // Open terrace: no roof over it, so only the eaves shade the wall.
-      P = w.level === topLevel ? h.roof.overhang[w.side] ?? 0 : 0;
-      e = h.ceilingHeight + eavesAbove(h, w.side) - 2.1;
-    } else if (facing && facing.kind !== "court") {
-      const depth = w.side === "N" || w.side === "S" ? facing.d : facing.w;
-      P = depth + (h.roof.overhang[w.side] ?? 0);
-      e = h.ceilingHeight - 2.1;
-    } else if (facing && facing.kind === "court") {
-      P = 0.6; // courtyard walls are shaded in part by the wings around them
-      e = 0.3;
-    } else if (w.level === topLevel && (h.roof.form !== "flat" || (h.roof.overhang[w.side] ?? 0) > 0.3)) {
-      P = h.roof.overhang[w.side] ?? 0;
-      e = h.ceilingHeight + eavesAbove(h, w.side) - 2.1;
+    const ops = h.openings.filter((o) => o.wall === w.id && o.kind !== "door");
+    let sa = 0;
+    for (let i = 1; i < w.pts.length; i++) {
+      const pa = w.pts[i - 1], pb = w.pts[i];
+      const l = dist(pa, pb);
+      const sb = sa + l;
+      if (l < 1e-3) continue;
+      const az = azimuthOf(outward(pa, pb));
+      // Depth of shade in front of this edge.
+      let P = 0;
+      let e = h.ceilingHeight - 2.1;
+      if (facing && !UNROOFED.has(facing.kind)) {
+        P = Math.min(4, Math.max(1, facing.area / Math.max(1, w.length))) + 0.4;
+      } else if (facing && facing.kind === "court") {
+        P = 0.6;
+        e = 0.3;
+      } else if (w.level === topLevel) {
+        P = eaveAt(h.roof, az);
+        const mid: Pt = [(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2];
+        e = Math.max(0.1, shell.heightAt(mid) - shell.H0) + h.ceilingHeight - 2.1;
+      }
+      const westish = az > 200 && az < 340;
+      const tree = h.westShade.trees && westish ? 0.6 : 0;
+      const scr = !facing ? screenOf.get(w.id) ?? 0 : 0;
+      const screen = 1 - (1 - tree) * (1 - scr);
+      let opArea = l * h.ceilingHeight;
+      for (const o of ops) {
+        const o0 = o.at - o.width / 2, o1 = o.at + o.width / 2;
+        const ov = Math.max(0, Math.min(sb, o1) - Math.max(sa, o0));
+        if (ov <= 0) continue;
+        const a = ov * (o.head - o.sill);
+        opArea -= a;
+        const glazed = o.kind !== "vent";
+        // ISO 13790 11.3.3: g_gl = F_w g_n, F_w = 0.9 for non-scattering glazing (angle of incidence).
+        const g = glazed ? 0.9 * (o.kind === "glazedDoor" ? 0.6 : h.glazing.g) * (1 - h.glazing.frame) : 0;
+        const ownHood = o.hood > 0;
+        const Pw = ownHood ? o.hood : P;
+        const ew = ownHood ? 0.15 : Math.max(0, e - (2.1 - o.head));
+        const k = `${Math.round(az / 5)}|${Pw.toFixed(1)}|${ew.toFixed(1)}|${(o.head - o.sill).toFixed(1)}|${screen.toFixed(2)}|${glazed}|${o.kind === "vent"}`;
+        const g0 = winBins.get(k);
+        if (g0) {
+          g0.area += a;
+          g0.openable += o.openable * a;
+        } else winBins.set(k, { az: Math.round(az / 5) * 5, area: a, U: glazed ? h.glazing.U : 3.0, gEff: g, P: Pw, e: ew, H: o.head - o.sill, screen, openable: o.openable * a, high: o.kind === "vent" });
+      }
+      const kw = `${Math.round(az / 5)}|${screen.toFixed(2)}`;
+      const w0 = wallBins.get(kw);
+      if (w0) w0.area += Math.max(0, opArea);
+      else wallBins.set(kw, { az: Math.round(az / 5) * 5, area: Math.max(0, opArea), U: h.wall.U, alpha: h.wall.alpha, screen });
+      sa = sb;
     }
-    const westish = az > 200 && az < 340;
-    // Trees on the west cut direct sun by about 60 %; a perforated screen
-    // (about 50 % open) halves it. Both together: 80 %.
-    const tree = h.westShade.trees && westish ? 0.6 : 0;
-    const scr = h.screens.includes(w.side) && !w.facesRoom ? 0.5 : 0;
-    const screen = 1 - (1 - tree) * (1 - scr);
-    for (const o of h.openings) {
-      if (o.wall !== w.id) continue;
-      const a = o.width * (o.head - o.sill);
-      if (o.kind === "door") continue; // opaque door: counted as wall
-      opArea -= a;
-      const glazed = o.kind !== "vent";
-      // ISO 13790 11.3.3: g_gl = F_w g_n, F_w = 0.9 for non-scattering glazing (angle of incidence).
-      const g = glazed ? 0.9 * (o.kind === "glazedDoor" ? 0.6 : h.glazing.g) * (1 - h.glazing.frame) : 0;
-      const ownHood = o.hood > 0 ? { P: o.hood, e: 0.15 } : null;
-      windows.push({
-        az,
-        area: a,
-        U: glazed ? h.glazing.U : 3.0,
-        gEff: g,
-        P: ownHood ? Math.max(ownHood.P, 0) : P,
-        e: ownHood ? ownHood.e : Math.max(0, e - (2.1 - o.head)),
-        H: o.head - o.sill,
-        screen,
-        openable: o.openable * a,
-        high: o.kind === "vent",
-      });
-    }
-    walls.push({ az, area: Math.max(0, opArea), U: h.wall.U, alpha: h.wall.alpha, screen });
   }
-  const footprint = h.rooms.filter((r) => !isOutdoor(r) && r.level === 0).reduce((s, r) => s + r.w * r.d, 0);
-  const b = h.bounds;
-  const planArea = (b.x1 - b.x0 + h.roof.overhang.E + h.roof.overhang.W) * (b.y1 - b.y0 + h.roof.overhang.N + h.roof.overhang.S);
-  const ceilArea = h.rooms.filter((r) => !isOutdoor(r) && r.level === topLevel).reduce((s, r) => s + r.w * r.d, 0);
-  const rise = roofRise(h);
+  const walls = [...wallBins.values()];
+  const windows = [...winBins.values()];
+  const footprint = h.rooms.filter((r) => !isOutdoor(r) && r.level === 0).reduce((s, r) => s + r.area, 0);
+  const planArea = shell.planArea;
+  const ceilArea = h.rooms.filter((r) => !isOutdoor(r) && r.level === topLevel).reduce((s, r) => s + r.area, 0);
   const slab = h.roof.type === "slab";
-  const voidVolume = slab ? 0 : ceilArea * Math.max(0.3, rise / 2);
-  // Internal heat capacity (EN ISO 13786 areal heat capacities x areas,
-  // ISO 13790 12.3.1.2): external walls (inner face), partitions (both
-  // faces), floor, intermediate floor, and the ceiling if it is a slab.
+  const voidVolume = slab ? 0 : ceilArea * Math.max(0.3, shell.rise / 2);
   const wallArea = walls.reduce((s, w) => s + w.area, 0);
-  const partArea = h.interior.reduce((s, w) => s + (w.a1 - w.a0), 0) * h.ceilingHeight;
+  const partArea = h.interior.reduce((s, w) => s + w.length, 0) * h.ceilingHeight;
   const items: [number, number][] = [
     [wallArea, h.wall.kappa],
     [partArea * 2, h.partition.kappa],
@@ -421,4 +425,3 @@ export function simulate(c: ClimateYear, m: SimModel, opt: SimOptions = { heatSe
   return out;
 }
 
-export { OPP };

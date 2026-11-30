@@ -6,7 +6,9 @@ import { yas, sizeTank } from "../src/core/rain.ts";
 import { unpackClimate, HOURS } from "../src/core/climate.ts";
 import { designFor } from "../src/core/design.ts";
 import { CITIES, DEFAULT_BRIEF } from "../src/core/cities.ts";
-import { isOutdoor, type HouseModel } from "../src/core/house.ts";
+import { isOutdoor, UNROOFED, type HouseModel } from "../src/core/house.ts";
+import { inside, outward, polylineLength } from "../src/core/geom.ts";
+import { shellOf } from "../src/core/shell.ts";
 import { constantClimate, fixtureClimate } from "./fixture.ts";
 
 /** A one-zone box with no sun, no roof node coupling and no ground contact. */
@@ -167,42 +169,60 @@ describe("generated houses for the demo cities", () => {
   const load = (id: string) => unpackClimate(JSON.parse(readFileSync(`public/climate/${id}.json`, "utf8")));
   const results = Object.fromEntries(CITIES.map((c) => [c.id, designFor(load(c.id), { ...DEFAULT_BRIEF, floods: c.floods })]));
 
+  /** Points just inside a polygon, one per edge (robust for thin curved rooms). */
+  const probes = (poly: [number, number][]) =>
+    poly.map((a, i) => {
+      const b = poly[(i + 1) % poly.length];
+      const n = outward(a, b);
+      return [(a[0] + b[0]) / 2 - n[0] * 0.05, (a[1] + b[1]) / 2 - n[1] * 0.05] as [number, number];
+    }).filter((p) => inside(p, poly));
   const overlaps = (h: HouseModel) => {
-    const rs = h.rooms;
-    for (let i = 0; i < rs.length; i++)
-      for (let j = i + 1; j < rs.length; j++) {
-        const a = rs[i], b = rs[j];
-        if (a.level !== b.level) continue;
-        const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
-        const oy = Math.min(a.y + a.d, b.y + b.d) - Math.max(a.y, b.y);
-        if (ox > 1e-6 && oy > 1e-6) return `${a.id}/${b.id}`;
+    for (const a of h.rooms)
+      for (const b of h.rooms) {
+        if (a === b || a.level !== b.level) continue;
+        if (probes(a.poly).some((p) => inside(p, b.poly))) return `${a.id} overlaps ${b.id}`;
       }
     return null;
   };
 
-  it("chooses a different layout for each kind of climate", () => {
-    expect(results.accra.design.house.typology).toBe("split");
-    expect(results.delhi.design.house.typology).toBe("courtyard");
-    expect(results.nairobi.design.house.typology).toBe("compact");
-    expect(results.dhaka.design.house.typology).toBe("split");
-    expect(results.oslo.design.house.typology).toBe("compact2");
-    expect(results.dhaka.design.house.floor.height).toBeGreaterThanOrEqual(0.9);
-    expect(results.accra.design.house.floor.height).toBeLessThan(0.5);
+  it("gives each of the five cities a different plan form", () => {
+    const fams = CITIES.map((c) => results[c.id].design.house.form.family);
+    expect(new Set(fams).size).toBe(5);
+    expect(results.delhi.design.house.form.family).toBe("crescent");
+    expect(results.nairobi.design.house.form.family).toBe("ring");
+    expect(results.oslo.design.house.form.family).toBe("pebble");
+    expect(["twin", "scurve", "arc"]).toContain(results.dhaka.design.house.form.family);
+    expect(["scurve", "arc"]).toContain(results.accra.design.house.form.family);
+    expect(results.dhaka.design.house.floor.type).toBe("piers");
     expect(results.oslo.design.house.glazing.id).toBe("triple");
   });
 
-  it("has a modern and a simple style driven by the same moves", () => {
+  it("offers alternatives from the layout search, best first", () => {
+    for (const c of CITIES) {
+      const alts = results[c.id].alternatives;
+      expect(alts.length).toBeGreaterThanOrEqual(1);
+      for (let i = 1; i < alts.length; i++) expect(alts[i].score).toBeLessThanOrEqual(alts[0].score + 1e-9);
+    }
+    expect(results.accra.alternatives.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("has futuristic, contemporary and simple styles driven by the same moves", () => {
     const accra = load("accra");
+    const con = designFor(accra, { ...DEFAULT_BRIEF, style: "contemporary", floods: "unsure" });
     const simple = designFor(accra, { ...DEFAULT_BRIEF, style: "simple", floods: "unsure" });
-    const modern = results.accra;
-    expect(modern.design.house.roof.form).toBe("wave");
-    expect(modern.design.house.screens).toContain("W");
-    expect(simple.design.house.roof.form).toBe("mono");
+    const fut = results.accra;
+    expect(fut.design.house.roof.form).toBe("shell");
+    expect(fut.design.house.walls.some((w) => w.pts.length > 3)).toBe(true); // curved walls
+    expect(["bar", "L"]).toContain(con.design.house.form.family);
     expect(simple.design.house.screens).toEqual([]);
-    expect(simple.design.house.typology).toBe(modern.design.house.typology);
-    expect(results.dhaka.design.house.floor.type).toBe("piers");
-    expect(results.delhi.design.house.pool).not.toBeNull();
-    expect(results.nairobi.design.house.rooms.some((r) => r.kind === "terrace")).toBe(true);
+    expect(fut.design.house.screens.length).toBeGreaterThan(0);
+    expect(con.state).toEqual(fut.state);
+  });
+
+  it("sizes eaves by direction from the sun analysis", () => {
+    const e = results.accra.design.house.roof.eaveByAz;
+    expect(e.length).toBe(24);
+    expect(Math.max(...e)).toBeGreaterThan(Math.min(...e));
   });
 
   for (const c of CITIES) {
@@ -219,7 +239,31 @@ describe("generated houses for the demo cities", () => {
         }
       }
       expect(r.design.areas.gross).toBeGreaterThan(75);
-      expect(r.design.areas.gross).toBeLessThan(120);
+      expect(r.design.areas.gross).toBeLessThan(130);
+    });
+
+    it(`${c.name}: plan, walls, openings and roof agree`, () => {
+      const h = results[c.id].design.house;
+      const sh = shellOf(h);
+      // Every outside wall lies on the boundary of its room.
+      for (const w of h.walls) {
+        const room = h.rooms.find((x) => x.id === w.room)!;
+        const ks = new Set(room.poly.map((p) => `${p[0].toFixed(3)},${p[1].toFixed(3)}`));
+        for (const p of w.pts) expect(ks.has(`${p[0].toFixed(3)},${p[1].toFixed(3)}`)).toBe(true);
+      }
+      // Outside wall plus interior wall lengths add up to the room perimeters.
+      const perim = h.rooms.filter((x) => !isOutdoor(x)).reduce((s, x) => s + polylineLength([...x.poly, x.poly[0]]), 0);
+      const walls = h.walls.reduce((s, w) => s + w.length, 0) + 2 * h.interior.reduce((s, w) => s + w.length, 0);
+      expect(Math.abs(walls - perim)).toBeLessThan(0.5);
+      // Openings fit inside their walls.
+      for (const o of h.openings) {
+        const L = (h.walls.find((w) => w.id === o.wall) ?? h.interior.find((w) => w.id === o.wall))!.length;
+        expect(o.at - o.width / 2).toBeGreaterThanOrEqual(-1e-6);
+        expect(o.at + o.width / 2).toBeLessThanOrEqual(L + 1e-6);
+      }
+      // The roof covers every roofed room.
+      for (const room of h.rooms.filter((x) => !UNROOFED.has(x.kind) && x.level === h.levels - 1)) expect(probes(room.poly).every((p) => inside(p, sh.outline)), `${room.name} not under the roof`).toBe(true);
+      expect(sh.surfaceArea).toBeGreaterThanOrEqual(sh.planArea * 0.99);
     });
 
     it(`${c.name}: the design is at least as comfortable as the typical house`, () => {

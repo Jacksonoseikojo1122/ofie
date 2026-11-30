@@ -11,6 +11,7 @@ import type { Brief } from "@/core/house";
 import { compass } from "@/core/house";
 import { MOVE_ORDER, type MoveId, type MoveState } from "@/core/strategies";
 import { CITE, type Citation } from "@/core/sources-cited";
+import { FAMILY_NAMES } from "@/core/plan";
 import { cityPlace, download, fmtLat, fmtLon, loadClimate, nice, pct5, r0, r1, readUrl, writeUrl, type Place } from "@/lib/client";
 import { ComfortHeatmap, CompareBar, GivoniBars, MonthlyClimate, WindRose } from "./charts";
 import { FactsList, houseFacts } from "./HouseFacts";
@@ -25,7 +26,7 @@ type GeoResult = { name: string; country?: string; admin1?: string; latitude: nu
 
 export default function Designer() {
   const [place, setPlace] = useState<Place>(() => cityPlace("accra"));
-  const [brief, setBrief] = useState<Brief>({ beds: 3, people: 5, floods: "unsure", terrain: "suburban", style: "modern" });
+  const [brief, setBrief] = useState<Brief>({ beds: 3, people: 5, floods: "unsure", terrain: "suburban", style: "futuristic" });
   const [overrides, setOverrides] = useState<Partial<MoveState>>({});
   const [climate, setClimate] = useState<ClimateYear | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +40,7 @@ export default function Designer() {
   const [playing, setPlaying] = useState(false);
   const [cutaway, setCutaway] = useState(false);
   const [big, setBig] = useState(false);
+  const [alt, setAlt] = useState(0);
   const [sun, setSun] = useState<{ altitude: number; azimuth: number } | null>(null);
   const [showMap, setShowMap] = useState(false);
   const [query, setQuery] = useState("");
@@ -53,6 +55,7 @@ export default function Designer() {
     setPlace(s.place);
     setBrief(s.brief);
     setOverrides(s.overrides);
+    setAlt(s.alt);
     if (!hasWebGL()) setView("plan");
     setReady(true);
   }, []);
@@ -60,9 +63,9 @@ export default function Designer() {
   // Keep the URL in step so a design can be shared by link.
   useEffect(() => {
     if (!ready) return;
-    const url = `${window.location.pathname}${writeUrl({ place, brief, overrides })}`;
+    const url = `${window.location.pathname}${writeUrl({ place, brief, overrides, alt })}`;
     window.history.replaceState(null, "", url);
-  }, [ready, place, brief, overrides]);
+  }, [ready, place, brief, overrides, alt]);
 
   // Climate.
   useEffect(() => {
@@ -93,14 +96,14 @@ export default function Designer() {
     if (!climate) return;
     setBusy(true);
     const t = setTimeout(() => {
-      const r = designFor(climate, brief, overrides);
+      const r = designFor(climate, brief, overrides, alt);
       setResult(r);
       setValues({});
       setBusy(false);
       setMonth((m) => (m === 3 && r.diagnosis.hottestMonth !== 2 ? r.diagnosis.hottestMonth + 1 : m));
     }, 20);
     return () => clearTimeout(t);
-  }, [climate, brief, overrides]);
+  }, [climate, brief, overrides, alt]);
 
   // What each move is worth, one at a time so the page stays responsive.
   useEffect(() => {
@@ -139,6 +142,7 @@ export default function Designer() {
       const next = !result.state[id];
       const auto = result.moves.find((m) => m.id === id)!;
       const def = auto.auto ? !auto.auto.from : auto.fired;
+      setAlt(0);
       setOverrides((o) => {
         const n = { ...o };
         if (next === def) delete n[id];
@@ -157,11 +161,13 @@ export default function Designer() {
     setPlace(p);
     setBrief((b) => ({ ...b, floods: c.floods }));
     setOverrides({});
+    setAlt(0);
   };
 
   const pickPoint = (lat: number, lon: number, name?: string) => {
     setPlace({ kind: "point", lat, lon, name: name ?? `${fmtLat(lat)}, ${fmtLon(lon)}` });
     setOverrides({});
+    setAlt(0);
   };
 
   const search = async (e: React.FormEvent) => {
@@ -290,20 +296,23 @@ export default function Designer() {
                 <div className="radio-row">
                   {(
                     [
-                      ["modern", "Modern"],
+                      ["futuristic", "Futuristic"],
+                      ["contemporary", "Contemporary"],
                       ["simple", "Simple build"],
                     ] as const
                   ).map(([v, label]) => (
                     <label key={v}>
-                      <input type="radio" name="style" value={v} checked={(brief.style ?? "modern") === v} onChange={() => setBrief((b) => ({ ...b, style: v }))} />
+                      <input type="radio" name="style" value={v} checked={(brief.style ?? "futuristic") === v} onChange={() => setBrief((b) => ({ ...b, style: v }))} />
                       {label}
                     </label>
                   ))}
                 </div>
                 <p className="small muted" style={{ marginTop: 4 }}>
-                  {(brief.style ?? "modern") === "modern"
-                    ? "Contemporary forms: one sweeping roof that shades and collects rain, tall glazing where the eaves protect it, perforated sun screens where they do not."
-                    : "Plain and cheap to build: block walls, a sheet roof on timber, ordinary windows. The same climate moves apply."}
+                  {(brief.style ?? "futuristic") === "futuristic"
+                    ? "Fluid forms shaped by the climate: curved plans that turn to the breeze or wrap a courtyard, shell roofs whose eaves deepen where the sun needs it, perforated screens that get denser where the sun is stronger."
+                    : brief.style === "contemporary"
+                      ? "Straight-lined modern forms: bars, L and U plans, thin roof planes, tall glazing where the eaves protect it, sun screens."
+                      : "Plain and cheap to build: block walls, a sheet roof on timber, ordinary windows. The same climate moves apply."}
                 </p>
               </fieldset>
               <fieldset>
@@ -521,6 +530,22 @@ export default function Designer() {
                       <Plan house={h} level={1} title="Upper floor" id="plan-1" />
                     </div>
                   )}
+                </div>
+              )}
+              {result && result.alternatives.length > 1 && (
+                <div style={{ marginTop: 12 }}>
+                  <h3 style={{ marginBottom: 6 }}>Layouts the search found</h3>
+                  <div className="chips" role="group" aria-label="Alternative layouts">
+                    {result.alternatives.map((x, i) => (
+                      <button key={i} type="button" className="btn small" aria-pressed={result.alt === i} onClick={() => setAlt(i)}>
+                        {i === 0 ? "Best: " : ""}
+                        {FAMILY_NAMES[x.family] ?? x.family} ({result.heated ? `${Math.round(x.heatingKWh / 100) * 100} kWh heat` : `${Math.round(x.comfortable * 100)} % comfortable`})
+                      </button>
+                    ))}
+                  </div>
+                  <p className="small muted" style={{ marginTop: 6 }}>
+                    Ofie built every plan form this climate and these moves allow, ran each through the comfort model and ranked them (estimates). {result.alternatives[result.alt].why}
+                  </p>
                 </div>
               )}
               {h && (

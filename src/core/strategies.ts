@@ -69,6 +69,8 @@ export type Analysis = {
   warm: (i: number) => boolean;
   /** Yearly sun on vertical walls in warm hours, kWh/m2, by compass side N, E, S, W. */
   wallSunWarm: Record<"N" | "E" | "S" | "W", number>;
+  /** The same for every 15 degrees of azimuth (24 values), for curved walls. */
+  wallSunWarmByAz: number[];
   /** Yearly sun on a flat roof in warm hours and in total, kWh/m2. */
   roofSunWarm: number;
   roofSunYear: number;
@@ -116,6 +118,7 @@ export function analyse(c: ClimateYear, d: Diagnosis): Analysis {
     cls,
     warm,
     wallSunWarm,
+    wallSunWarmByAz: Array.from({ length: 24 }, (_, i) => wallSun(c, sun, i * 15, warm)),
     roofSunWarm: roofSun(c, warm),
     roofSunYear: roofSun(c),
     warmHours,
@@ -321,3 +324,11 @@ export function chooseMoves(c: ClimateYear, d: Diagnosis, a: Analysis, brief: Br
 }
 
 export const citation = (k: CiteKey) => CITE[k];
+
+/** Warm-hour sun on a vertical wall facing azimuth az, kWh/m2 a year (interpolated). */
+export function wallSunAt(a: Pick<Analysis, "wallSunWarmByAz">, az: number) {
+  const x = ((az % 360) + 360) % 360;
+  const i = Math.floor(x / 15), f = x / 15 - i;
+  const t = a.wallSunWarmByAz;
+  return t[i % 24] * (1 - f) + t[(i + 1) % 24] * f;
+}

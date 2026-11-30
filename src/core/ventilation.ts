@@ -65,23 +65,25 @@ export function indoorAirSpeed(uSite: number, cross: number) {
 
 export type OpeningGroup = { az: number; area: number };
 
-/** Total wind-driven flow for a building with openable areas grouped by
- *  facade azimuth. Each pair of opposite facades acts as inlet and outlet.
+/** Total wind-driven flow for a building with openable areas of any
+ *  facade azimuth (curved walls included). Openings facing into the wind
+ *  (within about 75 degrees) act as inlets, those facing away as outlets;
+ *  the pressure difference uses the area-weighted angle of the inlets.
  *  `cross` (0-1) scales for internal walls that block the path. */
 export function buildingWindFlow(groups: OpeningGroup[], u: number, windFrom: number, cross: number) {
-  const byAz = new Map<number, number>();
-  for (const g of groups) byAz.set(Math.round(g.az) % 360, (byAz.get(Math.round(g.az) % 360) ?? 0) + g.area);
-  let qCross = 0;
-  let total = 0;
-  for (const [az, a] of byAz) {
-    total += a;
-    if (az >= 180) continue;
-    const opp = byAz.get((az + 180) % 360) ?? 0;
-    if (opp <= 0) continue;
-    // Angle between wind direction and this facade's normal.
-    const ang = windFrom - az;
-    qCross += crossFlow(effectiveArea(a, opp), u, deltaCp(ang)) * cross;
+  let aIn = 0, aOut = 0, total = 0, cosSum = 0;
+  for (const g of groups) {
+    total += g.area;
+    const c = Math.cos(((windFrom - g.az) * Math.PI) / 180);
+    if (c > 0.25) {
+      aIn += g.area;
+      cosSum += g.area * c;
+    } else if (c < -0.25) aOut += g.area;
   }
-  const qSingle = singleSidedFlow(total, u);
-  return Math.max(qCross, qSingle);
+  let qCross = 0;
+  if (aIn > 0 && aOut > 0) {
+    const meanAngle = (Math.acos(Math.min(1, cosSum / aIn)) * 180) / Math.PI;
+    qCross = crossFlow(effectiveArea(aIn, aOut), u, deltaCp(meanAngle)) * cross;
+  }
+  return Math.max(qCross, singleSidedFlow(total, u));
 }

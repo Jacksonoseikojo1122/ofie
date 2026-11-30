@@ -14,7 +14,7 @@ export const CITIES: City[] = [
   { id: "oslo", name: "Oslo", country: "Norway", lat: 59.9139, lon: 10.7522, floods: "no", blurb: "Cold winters, mild summers. Here to show Ofie is not only for the tropics." },
 ];
 
-export const DEFAULT_BRIEF: Brief = { beds: 3, people: 5, floods: "unsure", terrain: "suburban", style: "modern" };
+export const DEFAULT_BRIEF: Brief = { beds: 3, people: 5, floods: "unsure", terrain: "suburban", style: "futuristic" };
 
 export const HOUSE_TYPES: { beds: Brief["beds"]; people: number; name: string; size: string }[] = [
   { beds: 3, people: 5, name: "Family house, 3 bedrooms", size: "about 90 m²" },

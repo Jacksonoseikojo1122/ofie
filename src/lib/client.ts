@@ -38,7 +38,7 @@ export function cityPlace(id: string): Place {
   return { kind: "city", id: c.id, name: `${c.name}, ${c.country}`, lat: c.lat, lon: c.lon };
 }
 
-export type UrlState = { place: Place; brief: Brief; overrides: Partial<MoveState> };
+export type UrlState = { place: Place; brief: Brief; overrides: Partial<MoveState>; alt: number };
 
 export function readUrl(search: string): UrlState {
   const q = new URLSearchParams(search);
@@ -54,13 +54,14 @@ export function readUrl(search: string): UrlState {
     beds: beds === 1 || beds === 2 || beds === 3 ? beds : 3,
     floods: (["yes", "no", "unsure"] as const).find((f) => f === q.get("floods")) ?? city?.floods ?? "unsure",
     terrain: (["open", "suburban", "urban"] as const).find((f) => f === q.get("terrain")) ?? "suburban",
-    style: q.get("style") === "simple" ? "simple" : "modern",
+    style: q.get("style") === "simple" ? "simple" : q.get("style") === "contemporary" ? "contemporary" : "futuristic",
   };
   brief.people = brief.beds === 3 ? 5 : brief.beds === 2 ? 4 : 2;
   const overrides: Partial<MoveState> = {};
   for (const id of (q.get("on") ?? "").split(",")) if (MOVE_ORDER.includes(id as MoveId)) overrides[id as MoveId] = true;
   for (const id of (q.get("off") ?? "").split(",")) if (MOVE_ORDER.includes(id as MoveId)) overrides[id as MoveId] = false;
-  return { place, brief, overrides };
+  const alt = Math.max(0, Math.min(2, Number(q.get("alt")) || 0));
+  return { place, brief, overrides, alt };
 }
 
 export function writeUrl(s: UrlState) {
@@ -75,7 +76,8 @@ export function writeUrl(s: UrlState) {
   const city = s.place.kind === "city" ? CITIES.find((c) => c.id === (s.place as { id: string }).id) : null;
   if (s.brief.floods !== (city?.floods ?? "unsure")) q.set("floods", s.brief.floods);
   if (s.brief.terrain !== "suburban") q.set("terrain", s.brief.terrain);
-  if (s.brief.style === "simple") q.set("style", "simple");
+  if (s.brief.style && s.brief.style !== "futuristic") q.set("style", s.brief.style);
+  if (s.alt) q.set("alt", String(s.alt));
   const on = MOVE_ORDER.filter((id) => s.overrides[id] === true);
   const off = MOVE_ORDER.filter((id) => s.overrides[id] === false);
   if (on.length) q.set("on", on.join(","));

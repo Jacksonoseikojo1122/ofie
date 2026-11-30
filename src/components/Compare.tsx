@@ -5,10 +5,11 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { CITIES, DEFAULT_BRIEF } from "@/core/cities";
 import { designFor, type DesignResult } from "@/core/design";
-import { TYPOLOGY_NAMES, compass, sideAzimuth } from "@/core/house";
+import { compass, eaveAt } from "@/core/house";
+import { FAMILY_NAMES } from "@/core/plan";
 import { cityPlace, loadClimate, pct5, r0, r1 } from "@/lib/client";
 import { Plan } from "./Plan";
-import { houseFacts } from "./HouseFacts";
+import { houseFacts, roofText } from "./HouseFacts";
 import { hasWebGL } from "./Viewer3D";
 
 type Item = { id: string; name: string; r: DesignResult };
@@ -93,16 +94,16 @@ export default function Compare() {
               </div>
               <dl className="kv small" style={{ marginTop: 10 }}>
                 <dt>Layout</dt>
-                <dd>{TYPOLOGY_NAMES[h.typology]}</dd>
+                <dd>{FAMILY_NAMES[h.form.family] ?? h.form.family}</dd>
                 <dt>Roof</dt>
                 <dd>{f.rows.find((r) => r[0] === "Roof")![1].split(".")[0]}</dd>
                 <dt>Walls</dt>
                 <dd>{h.wall.name.split(",")[0]}</dd>
                 <dt>Floor</dt>
-                <dd>{h.floor.height.toFixed(1)} m up{h.floor.type === "plinth" ? ", plinth" : ""}</dd>
+                <dd>{h.floor.height.toFixed(1)} m up{h.floor.type === "plinth" ? ", plinth" : h.floor.type === "piers" ? ", on pilotis" : ""}</dd>
                 <dt>Sun-side eaves</dt>
                 <dd>
-                  {h.roof.form === "flat" ? "sunshades over windows" : `${h.roof.overhang[h.equatorSide].toFixed(1)} m (${compass(sideAzimuth(h.equatorSide, h.rotation))})`}
+                  {h.roof.form === "flat" ? "sunshades over windows" : `${eaveAt(h.roof, h.eqAz).toFixed(1)} m (${compass(h.eqAz)})`}
                 </dd>
                 <dt>Ceiling</dt>
                 <dd>{r1(h.ceilingHeight)} m</dd>
@@ -151,9 +152,9 @@ export default function Compare() {
                   ["Average temperature", (r: DesignResult) => `${r1(r.diagnosis.annualMean)} °C`],
                   ["Day-night swing", (r: DesignResult) => `${r1(r.diagnosis.swing)} °C`],
                   ["Rain a year", (r: DesignResult) => `${r0(r.diagnosis.rainYear)} mm`],
-                  ["Layout", (r: DesignResult) => TYPOLOGY_NAMES[r.design.house.typology]],
-                  ["Long walls face", (r: DesignResult) => (r.design.house.rotation === 0 ? "N and S" : "E and W")],
-                  ["Roof", (r: DesignResult) => `${r.design.house.roof.form}, ${r.design.house.roof.colour}${r.design.house.roof.insulationMm ? `, ${r.design.house.roof.insulationMm} mm insulation` : ""}`],
+                  ["Plan form", (r: DesignResult) => FAMILY_NAMES[r.design.house.form.family] ?? r.design.house.form.family],
+                  ["Turned", (r: DesignResult) => `${r.design.house.form.turn}°`],
+                  ["Roof", (r: DesignResult) => `${roofText(r.design.house)}${r.design.house.roof.insulationMm ? `, ${r.design.house.roof.insulationMm} mm insulation` : ""}`],
                   ["Walls", (r: DesignResult) => r.design.house.wall.name.split(",")[0]],
                   ["Floor height", (r: DesignResult) => `${r.design.house.floor.height.toFixed(1)} m`],
                   ["Glazing", (r: DesignResult) => r.design.house.glazing.name.split(",")[0]],

@@ -5,8 +5,11 @@
 import { HOURS, type ClimateYear, localHourOf, monthOfHour, dayOfHour, rhAt } from "./climate.ts";
 import { adaptiveAshrae, airSpeedAllowance, classify, heatIndex, STATIC_BAND, type ComfortClass } from "./comfort.ts";
 import { diagnose, type Diagnosis } from "./diagnose.ts";
-import { generateBaseline, generateHouse, areas } from "./generator.ts";
-import { polygonArea, roofOutline, type Brief, type HouseModel } from "./house.ts";
+import { generateBaseline, generateHouse, areas, planInput } from "./generator.ts";
+import { candidates, type Candidate } from "./plan.ts";
+import { shellOf } from "./shell.ts";
+import { centroid, type Pt } from "./geom.ts";
+import type { Brief, HouseModel } from "./house.ts";
 import { materials } from "./materials.ts";
 import { sizeTank, RUNOFF, annualYieldLitres } from "./rain.ts";
 import { analyse, chooseMoves, type Analysis, type MoveId, type MoveResult, type MoveState } from "./strategies.ts";
@@ -111,42 +114,76 @@ export function diagnoseCached(c: ClimateYear) {
 
 function attachTank(c: ClimateYear, d: Diagnosis, house: HouseModel, on: boolean) {
   if (!on) return null;
-  const b = house.bounds;
-  const plan = polygonArea(roofOutline(house));
-  const runoff = house.roof.form === "flat" ? RUNOFF.concrete : house.roof.covering.includes("tile") ? RUNOFF.tile : RUNOFF.metal;
+  const sh = shellOf(house);
+  const plan = sh.planArea;
+  const runoff = house.roof.form === "flat" || house.roof.type === "slab" ? RUNOFF.concrete : house.roof.covering.includes("tile") ? RUNOFF.tile : RUNOFF.metal;
   const demand = house.brief.people * 25;
   const rain = c.rainDaily.length ? c.rainDaily : [];
   const yearly = annualYieldLitres(plan, d.rainYear, runoff);
   if (!rain.length) return { plan, runoff, demand, yearly, sizing: null };
   const sizing = sizeTank(rain, plan, runoff, demand);
-  const wet = house.rooms.find((r) => r.kind === "kitchen") ?? house.rooms[0];
-  const low = house.roof.lowSide;
-  if (house.roof.form === "butterfly") {
-    // The valley gutter runs along the middle and drains off the west end.
-    const r = Math.sqrt(sizing.pick.litres / 1000 / (Math.PI * 2));
-    house.tank = { litres: sizing.pick.litres, x: b.x0 - house.roof.overhang.W - r - 0.3, y: (b.y0 + b.y1) / 2 };
-  } else {
-    const y = low === "N" ? b.y0 - house.roof.overhang.N - 0.9 : b.y1 + house.roof.overhang.S + 0.9;
-    house.tank = { litres: sizing.pick.litres, x: wet.x + wet.w / 2, y };
-  }
+  // Put the tank just outside the lowest point of the roof edge, where the water collects.
+  const edge = sh.closed ? sh.rows[0] : [...sh.rows[0], ...sh.rows[sh.rows.length - 1]];
+  let low = edge[0];
+  for (const p of edge) if (p[2] < low[2] - 0.05 || (Math.abs(p[2] - low[2]) < 0.05 && p[0] < low[0])) low = p;
+  const ctr = centroid(sh.outline);
+  const dir: Pt = [low[0] - ctr[0], low[1] - ctr[1]];
+  const l = Math.hypot(dir[0], dir[1]) || 1;
+  const r = Math.sqrt(sizing.pick.litres / 1000 / (Math.PI * 2));
+  house.tank = { litres: sizing.pick.litres, x: low[0] + (dir[0] / l) * (r + 0.6), y: low[1] + (dir[1] / l) * (r + 0.6) };
   return { plan, runoff, demand, yearly, sizing };
 }
+
+/** Moves that change the plan form; flipping them reruns the layout search. */
+export const PLAN_MOVES: MoveId[] = ["crossVent", "courtyard", "compactWarm", "axisEW", "westShade"];
 
 /** Moves the simulation is allowed to overrule. Typology moves (courtyard,
  *  compact, cross-ventilation), flood and water moves stay with the rules. */
 export const CHECKED: MoveId[] = ["mass", "nightVent", "coolRoof", "sunWindows", "overhangs", "westShade"];
 
-/** "Better" for the simulation check: more comfortable hours; in heated
- *  climates, less heating without losing comfort. */
+/** "Better" for checks and the layout search: more comfortable hours; in
+ *  heated climates, less heating without losing comfort. */
 function score(v: Variant, heated: boolean) {
-  return heated ? -v.energy.heatingKWh / 100 + v.comfort.comfortable * 100 : v.comfort.comfortable * 100;
+  const target = 90 * (v.house.brief.beds === 3 ? 1 : v.house.brief.beds === 2 ? 0.72 : 0.5);
+  const sizePenalty = (Math.abs(v.areas.gross - target) / target) * 10;
+  return (heated ? -v.energy.heatingKWh / 100 + v.comfort.comfortable * 100 : v.comfort.comfortable * 100) - sizePenalty;
+}
+
+export type Ranked = { cand: Candidate; score: number; comfortable: number; heatingKWh: number };
+
+const searchCache = new WeakMap<object, Map<string, Ranked[]>>();
+
+/** The layout search: build every plan form the climate and moves allow,
+ *  simulate each one, and rank them. Returns the best few, each a different
+ *  form where possible. */
+export function searchPlans(c: ClimateYear, brief: Brief, moves: MoveState): Ranked[] {
+  let m = searchCache.get(c.hourly);
+  if (!m) searchCache.set(c.hourly, (m = new Map()));
+  const { d, a } = diagnoseCached(c);
+  const inp = planInput(c, d, a, brief, moves);
+  const k = JSON.stringify({ inp, all: moves });
+  const hit = m.get(k);
+  if (hit) return hit;
+  const heated = a.cls === "cold";
+  const ranked: Ranked[] = candidates(inp).map((cand) => {
+    const v = runVariant(c, d, generateHouse({ c, d, a, brief, moves, plan: cand }), heated, false);
+    return { cand, score: score(v, heated), comfortable: v.comfort.comfortable, heatingKWh: v.energy.heatingKWh };
+  });
+  ranked.sort((p, q) => q.score - p.score);
+  // Keep the best of each family first, then other variants.
+  const picked: Ranked[] = [];
+  for (const r of ranked) if (!picked.some((p) => p.cand.form.family === r.cand.form.family)) picked.push(r);
+  for (const r of ranked) if (picked.length < 3 && !picked.includes(r)) picked.push(r);
+  const out = picked.slice(0, 3);
+  m.set(k, out);
+  return out;
 }
 
 const autoCache = new WeakMap<object, Map<string, { results: MoveResult[]; state: MoveState }>>();
 
 /** Rules propose, the simulation checks: each checkable move is flipped in
- *  turn and kept flipped if that clearly helps (1.5 points of comfortable
- *  hours, or 3 % less heating). The card then says so. */
+ *  turn (keeping the best plan form) and kept flipped if that clearly helps
+ *  (1.5 points of comfortable hours, or 3 % less heating). */
 export function autoMoves(c: ClimateYear, brief: Brief) {
   let m = autoCache.get(c.hourly);
   if (!m) autoCache.set(c.hourly, (m = new Map()));
@@ -156,19 +193,18 @@ export function autoMoves(c: ClimateYear, brief: Brief) {
   const { d, a } = diagnoseCached(c);
   const { results, state } = chooseMoves(c, d, a, brief);
   const heated = a.cls === "cold";
-  let best = runVariant(c, d, generateHouse({ c, d, a, brief, moves: state }), heated, false);
+  const plan = searchPlans(c, brief, state)[0].cand;
+  let best = runVariant(c, d, generateHouse({ c, d, a, brief, moves: state, plan }), heated, false);
   for (const id of heated ? (["sunWindows", "overhangs"] as MoveId[]) : CHECKED) {
     const trial = { ...state, [id]: !state[id] } as MoveState;
-    const v = runVariant(c, d, generateHouse({ c, d, a, brief, moves: trial }), heated, false);
+    const tp = PLAN_MOVES.includes(id) ? samePlan(c, d, a, brief, trial, plan) : plan;
+    const v = runVariant(c, d, generateHouse({ c, d, a, brief, moves: trial, plan: tp }), heated, false);
     const gainPts = (v.comfort.comfortable - best.comfort.comfortable) * 100;
     const heatCut = best.energy.heatingKWh > 0 ? 1 - v.energy.heatingKWh / best.energy.heatingKWh : 0;
     const better = heated ? heatCut > 0.03 && gainPts > -1 : gainPts >= 1.5;
     if (better && score(v, heated) > score(best, heated)) {
       const r = results.find((x) => x.id === id)!;
-      r.auto = {
-        from: state[id],
-        gain: heated ? `about ${Math.round(heatCut * 100)} % less heating` : `about ${Math.round(gainPts)} more comfortable hours in every 100`,
-      };
+      r.auto = { from: state[id], gain: heated ? `about ${Math.round(heatCut * 100)} % less heating` : `about ${Math.round(gainPts)} more comfortable hours in every 100` };
       state[id] = !state[id];
       best = v;
     }
@@ -178,16 +214,24 @@ export function autoMoves(c: ClimateYear, brief: Brief) {
   return out;
 }
 
+/** The same family and variant of plan under a different set of moves (or the first candidate). */
+function samePlan(c: ClimateYear, d: Diagnosis, a: Analysis, brief: Brief, moves: MoveState, like: Candidate) {
+  const cs = candidates(planInput(c, d, a, brief, moves));
+  return cs.find((x) => x.variant === like.variant) ?? cs[0];
+}
+
 export type DesignResult = ReturnType<typeof designFor>;
 
-export function designFor(c: ClimateYear, brief: Brief, overrides: Partial<MoveState> = {}) {
+export function designFor(c: ClimateYear, brief: Brief, overrides: Partial<MoveState> = {}, alt = 0) {
   const { d, a } = diagnoseCached(c);
   const auto = autoMoves(c, brief);
   const results = auto.results;
   const state = { ...auto.state, ...overrides } as MoveState;
   if (state.courtyard && state.compactWarm) state.courtyard = false;
   const heated = a.cls === "cold";
-  const house = generateHouse({ c, d, a, brief, moves: state });
+  const ranked = searchPlans(c, brief, state);
+  const which = Math.min(alt, ranked.length - 1);
+  const house = generateHouse({ c, d, a, brief, moves: state, plan: ranked[which].cand });
   const rain = attachTank(c, d, house, state.rainRoof);
   const baseHouse = generateBaseline({ c, d, a, brief });
   const design = runVariant(c, d, house, heated);
@@ -202,19 +246,23 @@ export function designFor(c: ClimateYear, brief: Brief, overrides: Partial<MoveS
     design,
     baseline,
     rain,
+    alternatives: ranked.map((r) => ({ family: r.cand.form.family, label: r.cand.form.label, why: r.cand.form.why, comfortable: r.comfortable, heatingKWh: r.heatingKWh, score: r.score })),
+    alt: which,
     materials: materials(house),
   };
 }
 
 export type MoveValue = { id: MoveId; comfortDelta: number; heatingDelta: number; peakDelta: number };
 
-/** What each move is worth: switch it the other way, keep the rest, and
- *  compare comfortable hours (and heating for cold places). Positive
+/** What each move is worth: switch it the other way, keep the rest (and the
+ *  plan form, unless the move changes the form), and compare. Positive
  *  comfortDelta means the move as currently set helps. */
 export function moveValue(c: ClimateYear, brief: Brief, state: MoveState, id: MoveId, current: Variant): MoveValue {
   const { d, a } = diagnoseCached(c);
   const flipped = { ...state, [id]: !state[id] } as MoveState;
-  const house = generateHouse({ c, d, a, brief, moves: flipped });
+  const like: Candidate = { form: current.house.form, rooms: current.house.rooms, levels: current.house.levels, variant: "" };
+  const plan = PLAN_MOVES.includes(id) ? searchPlans(c, brief, flipped)[0].cand : { ...like, variant: "" };
+  const house = generateHouse({ c, d, a, brief, moves: flipped, plan });
   const v = runVariant(c, d, house, a.cls === "cold", false);
   return {
     id,
