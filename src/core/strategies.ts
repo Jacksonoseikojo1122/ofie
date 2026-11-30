@@ -192,7 +192,7 @@ export const MOVES: Record<MoveId, Def> = {
   },
   raisedOpen: {
     title: "Light and open",
-    effect: () => "High ceilings (3.0 m), wide openings with louvres that can stay open day and night, vents high in the walls, and light walls that cool as soon as the air does.",
+    effect: () => "High ceilings (3.0 m), wide louvred openings that can stay open day and night, and vents high in the walls so warm air can leave.",
     fires: (x) => x.a.cls === "hot-humid",
     reason: (x, f) =>
       f
@@ -221,7 +221,7 @@ export const MOVES: Record<MoveId, Def> = {
     sources: ["givoni1994", "givoni1992"],
   },
   coolRoof: {
-    title: "Insulated, reflective roof",
+    title: "Insulated roof, reflective where heat is the problem",
     effect: (x) =>
       x.a.cls === "hot-dry"
         ? "Concrete roof with 50 mm insulation on top and a white finish."

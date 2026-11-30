@@ -1,0 +1,10 @@
+{
+  "name": "Ofie: a home made for its climate",
+  "short_name": "Ofie",
+  "description": "Free house designer that adapts a small house to its climate.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f2ea",
+  "theme_color": "#9b4a1f",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
