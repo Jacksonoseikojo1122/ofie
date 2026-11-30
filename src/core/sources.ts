@@ -29,6 +29,10 @@ export const OPEN_METEO_VARS = [
   "cloud_cover",
 ] as const;
 
+/** Archive API base. Set OFIE_OPEN_METEO_URL to use a self-hosted Open-Meteo instance (open source). */
+const OPEN_METEO_BASE =
+  (typeof process !== "undefined" && process.env?.OFIE_OPEN_METEO_URL) || "https://archive-api.open-meteo.com/v1/archive";
+
 export function openMeteoUrl(lat: number, lon: number, years = RECORD_YEARS) {
   const q = new URLSearchParams({
     latitude: lat.toFixed(2),
@@ -39,7 +43,7 @@ export function openMeteoUrl(lat: number, lon: number, years = RECORD_YEARS) {
     wind_speed_unit: "ms",
     timezone: "GMT",
   });
-  return `https://archive-api.open-meteo.com/v1/archive?${q}`;
+  return `${OPEN_METEO_BASE}?${q}`;
 }
 
 /** A tiny request (one variable, one day) whose only purpose is the time zone name. */
@@ -52,7 +56,7 @@ export function openMeteoTzUrl(lat: number, lon: number) {
     hourly: "temperature_2m",
     timezone: "auto",
   });
-  return `https://archive-api.open-meteo.com/v1/archive?${q}`;
+  return `${OPEN_METEO_BASE}?${q}`;
 }
 
 type OpenMeteoResponse = {

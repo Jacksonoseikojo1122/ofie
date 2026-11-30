@@ -39,6 +39,7 @@ Each city is one Open-Meteo request for ten years of hourly data, which counts a
 | Variable | Default | Meaning |
 |---|---|---|
 | `OFIE_CACHE_DIR` | `.cache/climate` | Where typical years are cached as JSON |
+| `OFIE_OPEN_METEO_URL` | `https://archive-api.open-meteo.com/v1/archive` | Open-Meteo archive API base; point it at a self-hosted Open-Meteo instance to avoid the public API |
 | `OFIE_MAX_BUILDS_PER_HOUR` | `20` | New grid cells fetched upstream per hour, per server process |
 
 On hosts with a read-only file system the route falls back to an in-memory cache. For a public launch, move the cache to object storage or KV (see design.md, section 3).
