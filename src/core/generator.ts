@@ -74,6 +74,8 @@ type OpeningRules = {
   hood: (run: WallRun) => number;
   maxUnit: (run: WallRun) => number;
   modern: boolean;
+  /** How directly a wall faces the equator (1 = square on). */
+  eqScore: (run: WallRun) => number;
 };
 
 type Span = [number, number];
@@ -145,14 +147,17 @@ function placeOpenings(rooms: Room[], walls: WallRun[], interior: InteriorWall[]
   // 2. Living room: a wide glazed door to the veranda, terrace or court, or a front door.
   for (const r of enclosed.filter((x) => x.kind === "living")) {
     const out = walls.filter((w) => w.room === r.id && w.facesRoom && w.length >= 1.5).sort((p, q) => q.length - p.length)[0];
-    const ext = out ?? walls.filter((w) => w.room === r.id && w.length >= 1.2).sort((p, q) => q.length - p.length)[0];
+    const ext = out ?? walls.filter((w) => w.room === r.id && w.length >= 1.2).sort((p, q) => rules.eqScore(q) - rules.eqScore(p) || q.length - p.length)[0];
     if (!ext) continue;
-    const w = out ? (rules.modern ? Math.min(3.6, Math.floor((ext.length - 1.2) / 0.3) * 0.3) : 1.8) : 1.0;
+    // Modern styles: the living room opens with a wide glass wall, onto the veranda if there is one.
+    const wide = rules.modern ? Math.min(3.6, Math.floor((ext.length - 1.2) / 0.3) * 0.3) : 0;
+    const w = out ? (rules.modern ? wide : 1.8) : wide >= 1.8 ? wide : 1.0;
+    const glass = !!out || wide >= 1.8;
     const fr = freeOf(ext.id, ext.length);
     const at = placeInFree(fr, w);
     if (at == null) continue;
     free.set(ext.id, reserve(fr, at, w));
-    add({ kind: out ? "glazedDoor" : "door", room: r.id, level: r.level, wall: ext.id, exterior: true, at, width: w, sill: 0, head: doorHead, openable: out ? 0.5 : 0, hood: 0 });
+    add({ kind: glass ? "glazedDoor" : "door", room: r.id, level: r.level, wall: ext.id, exterior: true, at, width: w, sill: 0, head: doorHead, openable: glass ? 0.5 : 0, hood: 0 });
   }
   // Kitchen back door.
   for (const r of enclosed.filter((x) => x.kind === "kitchen")) {
@@ -293,8 +298,9 @@ export function generateHouse({ c, d, a, brief, moves, plan }: GenInput): HouseM
       openable: glazingKind === "louvre" ? 0.85 : cold ? 0.5 : 0.8,
       vents: moves.nightVent || moves.crossVent || moves.raisedOpen || (modern && a.cls === "mild"),
       hood: (w) => (flatRoof && moves.overhangs ? Math.min(1.2, Math.max(0.45, eaveAt(roofForHood, w.az))) : 0),
-      maxUnit: (w) => (modern && !w.facesRoom && sunAt(w.az) > 150 ? 0.6 : cold && modern && toEq(w.az) > 0.6 ? 3.6 : 2.4),
+      maxUnit: (w) => (cold ? (modern && toEq(w.az) > 0.5 ? 3.6 : 2.4) : modern && !w.facesRoom && sunAt(w.az) > 150 && a.warmShare >= 0.15 ? 0.6 : 2.4),
       modern,
+      eqScore: (w) => toEq(w.az),
     },
     ceiling,
   );
@@ -399,7 +405,7 @@ export function generateHouse({ c, d, a, brief, moves, plan }: GenInput): HouseM
     for (const w of walls) {
       if (w.facesRoom) continue;
       const E = sunAt(w.az);
-      if (E > 110 && (moves.westShade || a.cls === "hot-dry" || E > 180)) screens.push({ wall: w.id, openness: Math.round(Math.max(0.3, Math.min(0.7, 0.85 - E / 450)) * 100) / 100 });
+      if (a.warmShare >= 0.15 && E > 110 && (moves.westShade || a.cls === "hot-dry" || E > 180)) screens.push({ wall: w.id, openness: Math.round(Math.max(0.3, Math.min(0.7, 0.85 - E / 450)) * 100) / 100 });
     }
     if (screens.length) notes.push(`Perforated screens stand 0.4 m in front of the sunniest outside walls. Their openness follows each wall's own sun: about ${Math.round(Math.min(...screens.map((s) => s.openness)) * 100)} % open where the sun is strongest, up to ${Math.round(Math.max(...screens.map((s) => s.openness)) * 100)} % where it is weaker.`);
   }

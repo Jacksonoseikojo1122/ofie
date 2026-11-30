@@ -107,10 +107,14 @@ function openShell(h: HouseModel): Shell {
         const curve = (q: number) => W * tn * ((1 - Math.cos(Math.PI * q)) / 2 + 0.55 * Math.pow(Math.sin(Math.PI * q), 2) + 0.2 * Math.sin(Math.PI * q));
         z = fut ? H0 + curve(x) - curve(x0) : H0 + lin(x) - lin(x0);
       }
-      // Futuristic ends sweep down towards the ground.
+      // Futuristic ends sweep down towards the ground at the outer edges, so
+      // the corners reach the ground like legs while the middle of each end stays open.
       if (fut) {
         const out = u < 0 ? -u / e0 : u > sp.length ? (u - sp.length) / e1 : 0;
-        if (out > 0) z = z + (0.35 - z) * smooth(out) * smooth(out);
+        if (out > 0) {
+          const edgeW = Math.pow(Math.abs(w - 0.5) * 2, 1.6);
+          z = z + (0.3 - z) * smooth(out) * edgeW;
+        }
       }
       const p = pt(u, t);
       row.push([p[0], p[1], z]);

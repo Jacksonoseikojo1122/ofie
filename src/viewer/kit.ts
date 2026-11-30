@@ -203,11 +203,11 @@ export type WallOpening = {
 
 /** A straight wall from a to c (plan x, z), with openings. The outside face
  *  is on the right-hand side when walking from a to c (local +z). */
-export function wall(b: Builder, mat: MatKey, a: [number, number], c: [number, number], y0: number, h: number, t: number, openings: WallOpening[] = [], inner: MatKey = mat, frame: MatKey = "frame", glass: MatKey = "glass", slim = false) {
+export function wall(b: Builder, mat: MatKey, a: [number, number], c: [number, number], y0: number, h: number, t: number, openings: WallOpening[] = [], inner: MatKey = mat, frame: MatKey = "frame", glass: MatKey = "glass", slim = false, extA = t / 2, extC = t / 2) {
   const dx = c[0] - a[0], dz = c[1] - a[1];
   const L = Math.hypot(dx, dz);
   const ang = Math.atan2(dz, dx);
-  const ext = t / 2;
+  const ext = extA;
   b.at(a[0], y0, a[1], -ang, () => {
     let cur = -ext;
     const ops = [...openings].sort((p, q) => p.at - q.at);
@@ -220,7 +220,7 @@ export function wall(b: Builder, mat: MatKey, a: [number, number], c: [number, n
       }
     };
     for (const o of ops) {
-      const s = Math.max(cur, o.at - o.w / 2), e = Math.min(L + ext, o.at + o.w / 2);
+      const s = Math.max(cur, o.at - o.w / 2), e = Math.min(L + extC, o.at + o.w / 2);
       if (e <= s) continue;
       const sill = o.sill, head = Math.min(h, o.head);
       solid(cur, s, 0, h);
@@ -261,7 +261,7 @@ export function wall(b: Builder, mat: MatKey, a: [number, number], c: [number, n
       if (o.hood) b.box("concreteLight", s - 0.15, head + 0.05, t / 2, e + 0.15, head + 0.14, t / 2 + o.hood);
       cur = e;
     }
-    solid(cur, L + ext, 0, h);
+    solid(cur, L + extC, 0, h);
   });
 }
 

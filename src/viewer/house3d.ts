@@ -174,7 +174,9 @@ export function buildHouse(ctx: BuildCtx, h: HouseModel) {
         const l = dist(a, c);
         const sb = sa + l;
         // Outside is on the left of a->c here, so draw from c to a.
-        wall(B, mat, P(c), P(a), levelBase(h, w.level), H, t, edgeOps(w.pts, ops as never, i, sa, sb, true), inner, frame, glassMat, modern);
+        // Only the ends of a run get the corner overlap; joints between facets of a curve get a hairline.
+        const last = i === w.pts.length - 1, first = i === 1;
+        wall(B, mat, P(c), P(a), levelBase(h, w.level), H, t, edgeOps(w.pts, ops as never, i, sa, sb, true), inner, frame, glassMat, modern, last ? t / 2 : 0.012, first ? t / 2 : 0.012);
         sa = sb;
       }
     }
@@ -184,7 +186,8 @@ export function buildHouse(ctx: BuildCtx, h: HouseModel) {
       for (let i = 1; i < iw.pts.length; i++) {
         const a = iw.pts[i - 1], c = iw.pts[i];
         const l = dist(a, c);
-        wall(B, inner, P(c), P(a), levelBase(h, iw.level), H, h.partition.thickness, edgeOps(iw.pts, ops as never, i, sa, sa + l, false), inner, frame, glassMat, modern);
+        const tp = h.partition.thickness, last = i === iw.pts.length - 1, first = i === 1;
+        wall(B, inner, P(c), P(a), levelBase(h, iw.level), H, tp, edgeOps(iw.pts, ops as never, i, sa, sa + l, false), inner, frame, glassMat, modern, last ? tp / 2 : 0.012, first ? tp / 2 : 0.012);
         sa += l;
       }
     }
@@ -228,18 +231,38 @@ export function buildHouse(ctx: BuildCtx, h: HouseModel) {
   B.in("roof", () => {
     const rm = roofMat(h);
     const rows = sh.rows;
-    const topPts: number[] = [], botPts: number[] = [], edge: number[] = [];
+    const edge: number[] = [];
     const V = (p: number[], dz = 0) => {
       const [x, z] = P([p[0], p[1]]);
       return [x, p[2] + dz, z];
     };
-    for (let j = 0; j < rows.length - 1; j++)
-      for (let i = 0; i < rows[j].length - 1; i++) {
-        const a = V(rows[j][i]), bq = V(rows[j][i + 1]), c = V(rows[j + 1][i + 1]), d = V(rows[j + 1][i]);
-        topPts.push(...a, ...bq, ...c, ...a, ...c, ...d);
-        const a2 = V(rows[j][i], -thick), b2 = V(rows[j][i + 1], -thick), c2 = V(rows[j + 1][i + 1], -thick), d2 = V(rows[j + 1][i], -thick);
-        botPts.push(...a2, ...c2, ...b2, ...a2, ...d2, ...c2);
+    // Indexed grids so the shell shades smoothly.
+    const grid = (dz: number, up: boolean, mat: MatKey) => {
+      const nu = rows[0].length, nv = rows.length;
+      const pos = new Float32Array(nu * nv * 3);
+      rows.forEach((row, j) => row.forEach((p, i) => pos.set(V(p, dz), (j * nu + i) * 3)));
+      const idx: number[] = [];
+      for (let j = 0; j < nv - 1; j++)
+        for (let i = 0; i < nu - 1; i++) {
+          const a = j * nu + i, bq = a + 1, c = a + nu + 1, d = a + nu;
+          idx.push(a, bq, c, a, c, d);
+        }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      const n = g.attributes.normal as T.BufferAttribute;
+      let s = 0;
+      for (let i = 0; i < n.count; i++) s += n.getY(i);
+      if ((up && s < 0) || (!up && s > 0)) {
+        for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]];
+        g.setIndex(idx);
+        g.computeVertexNormals();
       }
+      B.add(g, mat);
+    };
+    grid(0, true, rm);
+    grid(-thick, false, modern ? "soffit" : "trim");
     const strip = (line: number[][]) => {
       for (let i = 0; i < line.length - 1; i++) {
         const a = V(line[i]), bq = V(line[i + 1]), c = V(line[i + 1], -thick), d = V(line[i], -thick);
@@ -252,16 +275,10 @@ export function buildHouse(ctx: BuildCtx, h: HouseModel) {
       strip(rows.map((r) => r[0]));
       strip(rows.map((r) => r[r.length - 1]));
     }
-    const mk = (pts: number[], mat: MatKey, up: boolean | null) => {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pts), 3));
-      g.computeVertexNormals();
-      if (up !== null) fixUp(g, up);
-      B.add(g, mat);
-    };
-    mk(topPts, rm, true);
-    mk(botPts, modern ? "soffit" : "trim", false);
-    mk(edge, fut ? "gfrc" : modern ? (rm === "seamDark" ? "seamDark" : "gfrc") : "trim", null);
+    const eg = new THREE.BufferGeometry();
+    eg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(edge), 3));
+    eg.computeVertexNormals();
+    B.add(eg, fut ? "gfrc" : modern ? (rm === "seamDark" ? "seamDark" : "gfrc") : "trim");
 
     // Infill from wall tops up to the roof: glass where the room has high
     // openings (a clerestory), wall elsewhere.

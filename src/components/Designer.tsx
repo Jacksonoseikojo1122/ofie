@@ -539,7 +539,8 @@ export default function Designer() {
                     {result.alternatives.map((x, i) => (
                       <button key={i} type="button" className="btn small" aria-pressed={result.alt === i} onClick={() => setAlt(i)}>
                         {i === 0 ? "Best: " : ""}
-                        {FAMILY_NAMES[x.family] ?? x.family} ({result.heated ? `${Math.round(x.heatingKWh / 100) * 100} kWh heat` : `${Math.round(x.comfortable * 100)} % comfortable`})
+                        {FAMILY_NAMES[x.family] ?? x.family}
+                        {result.alternatives.filter((y) => y.family === x.family).length > 1 ? `, ${x.label.match(/radius [\d.]+ m/)?.[0] ?? `option ${i + 1}`}` : ""} ({result.heated ? `${Math.round(x.heatingKWh / 100) * 100} kWh heat` : `${Math.round(x.comfortable * 100)} % comfortable`})
                       </button>
                     ))}
                   </div>
